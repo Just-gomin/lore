@@ -27,6 +27,17 @@ lore impact services/payment/core/charge.ts --hop=2 --html impact.html
 lore why payment-retry --html why.html
 ```
 
+## 예제로 시험해 보기
+
+[`examples/shop`](examples/shop/README.md)은 기능, 결정, 사고, 소스 노트가 서로 이어진 작은 쇼핑몰 예제입니다. clone한 뒤 바로 주요 명령을 돌려 볼 수 있습니다.
+
+```sh
+cargo build
+cd examples/shop
+../../target/debug/lore impact catalog --hop=3 --html impact.html
+../../target/debug/lore why cart --html why.html
+```
+
 ## 개발
 
 Rust로 만듭니다. `Cargo.toml`은 Rust의 패키지 명세 파일로, Node.js의 `package.json`에 해당합니다. lore를 쓰는 프로젝트의 설정 파일인 `lore.config.yaml`과는 다른 파일입니다.
