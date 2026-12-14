@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lore</title>
+<style>
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ed;
+  --border: #dcdcd6;
+  --text: #1f2328;
+  --muted: #5f6368;
+  --faint: #8b8f94;
+  --accent: #2557d6;
+  --hop0: #2557d6;
+  --hop1: #0f8a7e;
+  --hop2: #c27803;
+  --hop3: #8a3ffc;
+  --hopx: #8b8f94;
+  --decision: #2557d6;
+  --incident: #c9302c;
+  --source: #6b7280;
+  --edge: #9aa0a6;
+  --hl: #111827;
+  --sans: system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181c;
+    --surface: #1f2227;
+    --surface-2: #272b31;
+    --border: #3a3f47;
+    --text: #e6e8eb;
+    --muted: #a5abb3;
+    --faint: #7b818a;
+    --accent: #7aa2ff;
+    --hop0: #6f97ff;
+    --hop1: #3cc2b4;
+    --hop2: #f0a43a;
+    --hop3: #b98cff;
+    --hopx: #8b929b;
+    --decision: #6f97ff;
+    --incident: #ff6b66;
+    --source: #a0a7b0;
+    --edge: #6b727c;
+    --hl: #f3f4f6;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--sans);
+  display: flex;
+  flex-direction: column;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.brand { font-weight: 700; }
+.brand span { color: var(--muted); font-weight: 500; margin-left: 4px; }
+#summary { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#summary b { color: var(--text); font-weight: 600; }
+#legend { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); align-items: center; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; border: 2px solid; }
+.line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--edge); vertical-align: middle; margin-right: 4px; }
+.line.dashed { border-top-style: dashed; }
+.line.dotted { border-top-style: dotted; }
+main { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; min-width: 0; overflow: hidden; }
+#canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
+#canvas.dragging { cursor: grabbing; }
+.zoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 4px; }
+.zoom button, .panel-back {
+  font: inherit; font-size: 12px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+  padding: 3px 9px; cursor: pointer;
+}
+.zoom button:hover, .panel-back:hover { border-color: var(--accent); }
+#panel {
+  width: 400px; max-width: 45vw; border-left: 1px solid var(--border); background: var(--surface);
+  overflow: auto; padding: 16px 18px 40px;
+}
+#panel h2 { font-size: 16px; margin: 6px 0 2px; line-height: 1.35; }
+#panel h3 { font-size: 13px; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+.id { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; }
+.badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; border: 1px solid; margin-right: 6px; }
+.chip { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--surface-2); color: var(--muted); margin-left: 4px; white-space: nowrap; }
+dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 10px 0 0; font-size: 13px; }
+dl.meta dt { color: var(--muted); }
+dl.meta dd { margin: 0; word-break: break-all; }
+ul.list { list-style: none; padding: 0; margin: 0; }
+ul.list li { margin: 0; }
+button.link {
+  display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--text);
+  background: none; border: 0; border-radius: 6px; padding: 4px 6px; cursor: pointer;
+}
+button.link:hover { background: var(--surface-2); }
+button.inline { display: inline; width: auto; padding: 0 2px; color: var(--accent); }
+.path-step { font-size: 12px; margin: 2px 0; }
+.path-step .id { color: var(--text); }
+.muted { color: var(--muted); }
+.note { color: var(--muted); font-size: 13px; }
+.body { font-size: 13.5px; border-top: 1px solid var(--border); margin-top: 14px; padding-top: 4px; }
+.body h1, .body h2, .body h3, .body h4 { font-size: 14px; color: var(--text); margin: 14px 0 4px; }
+.body p { margin: 6px 0; }
+.body ul, .body ol { margin: 6px 0; padding-left: 20px; }
+.body code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+.body pre { background: var(--surface-2); padding: 8px 10px; border-radius: 6px; overflow: auto; }
+.body pre code { background: none; padding: 0; }
+.body blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); }
+.body table { border-collapse: collapse; font-size: 12.5px; margin: 8px 0; display: block; overflow-x: auto; }
+.body th, .body td { border: 1px solid var(--border); padding: 3px 6px; text-align: left; vertical-align: top; }
+.body a { color: var(--accent); }
+#empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; }
+
+/* SVG */
+svg text { font-family: var(--sans); fill: var(--text); }
+svg .mono { font-family: var(--mono); }
+.node rect { stroke-width: 1.6; }
+.node { cursor: pointer; }
+.node .kind { font-size: 11px; font-weight: 700; }
+.node .nid { font-size: 12px; fill: var(--muted); }
+.node .title { font-size: 13px; font-weight: 600; }
+.node.target rect { stroke-width: 3.2; }
+.node.selected rect { stroke: var(--hl); stroke-width: 3; }
+.edge path { fill: none; stroke: var(--edge); stroke-width: 1.4; }
+.edge.inferred path { stroke-dasharray: 6 4; }
+.edge.triggers path { stroke-dasharray: 2 4; stroke: var(--incident); }
+.edge.supersedes path { stroke: var(--decision); }
+.edge .edge-label { font-size: 11px; fill: var(--muted); display: none; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.edge.hl path { stroke: var(--hl); stroke-width: 2.4; }
+.edge.hl .edge-label { display: block; fill: var(--text); }
+svg.focus .node:not(.hl):not(.selected) { opacity: 0.28; }
+svg.focus .edge:not(.hl) { opacity: 0.18; }
+.lane-bg { fill: var(--surface); stroke: var(--border); }
+.lane-title { font-size: 14px; font-weight: 700; cursor: pointer; }
+.lane-id { font-size: 12px; fill: var(--muted); }
+.axis line { stroke: var(--border); }
+.axis text { font-size: 11px; fill: var(--muted); }
+.card rect.box { fill: var(--surface); stroke-width: 1.6; }
+.card.decision rect.box { stroke: var(--decision); }
+.card.incident rect.box { stroke: var(--incident); }
+.card.source rect.box { stroke: var(--source); }
+.card.decision .kind { fill: var(--decision); }
+.card.incident .kind { fill: var(--incident); }
+.card.source .kind { fill: var(--source); }
+.card.proposed rect.box { stroke-dasharray: 5 3; }
+.card.superseded { opacity: 0.45; }
+.card.mentioned rect.box { stroke-width: 3.2; }
+.card .kind { font-size: 11px; font-weight: 700; }
+.card .date { font-size: 11px; fill: var(--muted); }
+.card .title { font-size: 13px; font-weight: 600; }
+.card .nid { font-size: 11px; fill: var(--muted); }
+.card .tag rect { fill: var(--accent); }
+.card .tag text { fill: #fff; font-size: 10px; font-weight: 700; }
+.card { cursor: pointer; }
+.card.selected rect.box { stroke: var(--hl); stroke-width: 3; }
+svg.focus .card:not(.hl):not(.selected) { opacity: 0.25; }
+svg.focus .card.superseded.hl, svg.focus .card.superseded.selected { opacity: 0.6; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">lore<span id="view-name"></span></div>
+  <div id="summary"></div>
+  <div id="legend"></div>
+</header>
+<main>
+  <section id="stage">
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"></path>
+        </marker>
+        <marker id="arrow-hl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--hl)"></path>
+        </marker>
+        <marker id="arrow-decision" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--decision)"></path>
+        </marker>
+        <marker id="arrow-incident" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--incident)"></path>
+        </marker>
+      </defs>
+      <g id="viewport"></g>
+    </svg>
+    <div id="empty" hidden></div>
+    <div class="zoom">
+      <button type="button" data-zoom="in" title="확대">+</button>
+      <button type="button" data-zoom="out" title="축소">−</button>
+      <button type="button" data-zoom="fit">맞춤</button>
+    </div>
+  </section>
+  <aside id="panel"></aside>
+</main>
+<script type="application/json" id="lore-data">/*LORE_DATA*/null</script>
+<script>
+"use strict";
+(function () {
+  const data = JSON.parse(document.getElementById("lore-data").textContent);
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const docs = data.docs || {};
+  const KIND = {
+    feature: "기능", file: "파일", symbol: "심볼", decision: "결정",
+    incident: "사고", source: "소스 노트", test: "테스트"
+  };
+
+  // ---------- DOM 도우미 ----------
+  function h(tag, attrs) {
+    const node = document.createElement(tag);
+    setAttrs(node, attrs);
+    for (let i = 2; i < arguments.length; i++) append(node, arguments[i]);
+    return node;
+  }
+  function s(tag, attrs) {
+    const node = document.createElementNS(SVG_NS, tag);
+    setAttrs(node, attrs);
+    for (let i = 2; i < arguments.length; i++) append(node, arguments[i]);
+    return node;
+  }
+  function setAttrs(node, attrs) {
+    if (!attrs) return;
+    for (const key of Object.keys(attrs)) {
+      const value = attrs[key];
+      if (value === undefined || value === null || value === false) continue;
+      if (key === "text") node.textContent = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+  }
+  function append(node, child) {
+    if (child === undefined || child === null || child === false) return;
+    if (Array.isArray(child)) { child.forEach((c) => append(node, c)); return; }
+    node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  }
+
+  // ---------- 글자 폭 ----------
+  const measureCtx = document.createElement("canvas").getContext("2d");
+  const sans = getComputedStyle(document.documentElement).getPropertyValue("--sans") || "sans-serif";
+  const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono") || "monospace";
+  const FONT = {
+    title: "600 13px " + sans,
+    id: "12px " + mono,
+    small: "11px " + mono,
+    kind: "700 11px " + sans,
+    date: "11px " + sans
+  };
+  function width(text, font) {
+    measureCtx.font = font;
+    return measureCtx.measureText(text).width;
+  }
+  function fit(text, font, max) {
+    text = text || "";
+    if (width(text, font) <= max) return text;
+    let lo = 0, hi = text.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (width(text.slice(0, mid) + "…", font) <= max) lo = mid; else hi = mid - 1;
+    }
+    return text.slice(0, lo) + "…";
+  }
+
+  // ---------- 마크다운 ----------
+  // 본문은 DOM 노드로만 만든다. innerHTML을 쓰지 않는다.
+  function inline(text) {
+    const out = [];
+    const pattern = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[[^\]]+\]\([^)\s]+\))/g;
+    let last = 0, match;
+    while ((match = pattern.exec(text))) {
+      if (match.index > last) out.push(text.slice(last, match.index));
+      const token = match[0];
+      if (match[1]) out.push(h("code", { text: token.slice(1, -1) }));
+      else if (match[2]) out.push(h("strong", { text: token.slice(2, -2) }));
+      else {
+        const close = token.indexOf("](");
+        const label = token.slice(1, close);
+        const url = token.slice(close + 2, -1);
+        if (/^https?:\/\//i.test(url)) out.push(h("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: label }));
+        else out.push(h("span", { title: url, text: label }));
+      }
+      last = match.index + token.length;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
+  }
+  function cells(line) {
+    let row = line.trim();
+    if (row.startsWith("|")) row = row.slice(1);
+    if (row.endsWith("|") && !row.endsWith("\\|")) row = row.slice(0, -1);
+    const out = [];
+    let cur = "";
+    for (let i = 0; i < row.length; i++) {
+      if (row[i] === "\\" && row[i + 1] === "|") { cur += "|"; i++; }
+      else if (row[i] === "|") { out.push(cur.trim()); cur = ""; }
+      else cur += row[i];
+    }
+    out.push(cur.trim());
+    return out;
+  }
+  function markdown(source) {
+    const root = document.createDocumentFragment();
+    const lines = source.replace(/\r\n?/g, "\n").split("\n");
+    let i = 0;
+    let para = [];
+    const flush = () => {
+      if (para.length) root.appendChild(h("p", null, inline(para.join(" "))));
+      para = [];
+    };
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (/^```/.test(trimmed)) {
+        flush();
+        const code = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i].trim())) code.push(lines[i++]);
+        i++;
+        root.appendChild(h("pre", null, h("code", { text: code.join("\n") })));
+        continue;
+      }
+      if (!trimmed) { flush(); i++; continue; }
+      const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+      if (heading) {
+        flush();
+        const level = Math.min(4, heading[1].length + 1);
+        root.appendChild(h("h" + level, null, inline(heading[2])));
+        i++;
+        continue;
+      }
+      if (/^(-{3,}|\*{3,})$/.test(trimmed)) { flush(); root.appendChild(h("hr")); i++; continue; }
+      if (trimmed.startsWith("|")) {
+        flush();
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith("|")) rows.push(lines[i++]);
+        const table = h("table");
+        let head = true;
+        rows.forEach((row, index) => {
+          if (index === 1 && /^\|?[\s:|-]+\|?$/.test(row.trim())) return;
+          const tr = h("tr");
+          cells(row).forEach((cell) => tr.appendChild(h(head ? "th" : "td", null, inline(cell))));
+          table.appendChild(tr);
+          head = false;
+        });
+        root.appendChild(table);
+        continue;
+      }
+      if (/^>\s?/.test(trimmed)) {
+        flush();
+        const quote = [];
+        while (i < lines.length && /^>\s?/.test(lines[i].trim())) quote.push(lines[i++].trim().replace(/^>\s?/, ""));
+        root.appendChild(h("blockquote", null, inline(quote.join(" "))));
+        continue;
+      }
+      const bullet = /^([-*+]|\d+[.)])\s+/;
+      if (bullet.test(trimmed)) {
+        flush();
+        const ordered = /^\d/.test(trimmed);
+        const list = h(ordered ? "ol" : "ul");
+        let item = null;
+        while (i < lines.length) {
+          const next = lines[i];
+          const t = next.trim();
+          if (!t) break;
+          if (bullet.test(t)) {
+            item = h("li", null, inline(t.replace(bullet, "")));
+            list.appendChild(item);
+          } else if (/^\s/.test(next) && item) {
+            item.appendChild(document.createTextNode(" "));
+            append(item, inline(t));
+          } else break;
+          i++;
+        }
+        root.appendChild(list);
+        continue;
+      }
+      para.push(trimmed);
+      i++;
+    }
+    flush();
+    return root;
+  }
+
+  // ---------- 화면 틀: 캔버스, 확대, 패널 ----------
+  const svg = document.getElementById("canvas");
+  const viewport = document.getElementById("viewport");
+  const panel = document.getElementById("panel");
+  const view = { k: 1, x: 0, y: 0 };
+  let content = { x: 0, y: 0, w: 1, h: 1 };
+  function applyView() {
+    viewport.setAttribute("transform", "translate(" + view.x + "," + view.y + ") scale(" + view.k + ")");
+  }
+  function fitView() {
+    const rect = svg.getBoundingClientRect();
+    const pad = 32;
+    const k = Math.min(1.2, (rect.width - pad * 2) / content.w, (rect.height - pad * 2) / content.h);
+    view.k = Math.max(0.15, k);
+    view.x = (rect.width - content.w * view.k) / 2 - content.x * view.k;
+    view.y = Math.max(pad, (rect.height - content.h * view.k) / 2) - content.y * view.k;
+    applyView();
+  }
+  function zoomAt(factor, cx, cy) {
+    const k = Math.min(4, Math.max(0.1, view.k * factor));
+    view.x = cx - (cx - view.x) * (k / view.k);
+    view.y = cy - (cy - view.y) * (k / view.k);
+    view.k = k;
+    applyView();
+  }
+  svg.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const rect = svg.getBoundingClientRect();
+    zoomAt(Math.exp(-event.deltaY * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
+  }, { passive: false });
+  let drag = null;
+  svg.addEventListener("pointerdown", (event) => {
+    drag = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false };
+  });
+  window.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    if (!drag.moved) { drag.moved = true; svg.classList.add("dragging"); }
+    view.x = drag.vx + dx;
+    view.y = drag.vy + dy;
+    applyView();
+  });
+  window.addEventListener("pointerup", () => {
+    if (drag && drag.moved) suppressClick = true;
+    drag = null;
+    svg.classList.remove("dragging");
+  });
+  let suppressClick = false;
+  // 끌어서 옮긴 뒤의 클릭은 고르기로 보지 않는다. 빈 곳을 누르면 고른 것을 푼다.
+  svg.addEventListener("click", (event) => {
+    if (suppressClick) { suppressClick = false; event.stopPropagation(); return; }
+    if (!event.target.closest(".node, .card, .lane-title")) select(null);
+  }, true);
+  document.querySelectorAll("[data-zoom]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const rect = svg.getBoundingClientRect();
+      const action = button.getAttribute("data-zoom");
+      if (action === "fit") fitView();
+      else zoomAt(action === "in" ? 1.25 : 0.8, rect.width / 2, rect.height / 2);
+    });
+  });
+  window.addEventListener("resize", fitView);
+
+  // 패널은 앞 화면으로 돌아갈 수 있게 쌓는다.
+  const history = [];
+  function showPanel(render, push) {
+    if (push && panel.firstChild) history.push(panel.renderFn);
+    else if (!push) history.length = 0;
+    panel.replaceChildren();
+    panel.renderFn = render;
+    if (history.length) {
+      panel.appendChild(h("button", {
+        class: "panel-back", type: "button", text: "← 뒤로",
+        onclick: () => { const back = history.pop(); panel.replaceChildren(); panel.renderFn = back; back(panel); }
+      }));
+    }
+    render(panel);
+    panel.scrollTop = 0;
+  }
+
+  function kindLabel(kind) { return KIND[kind] || kind || "노드"; }
+  function hopColor(hop) {
+    if (hop === null || hop === undefined) return "var(--hopx)";
+    return "var(--hop" + Math.min(3, hop) + ")";
+  }
+  function badge(label, color) {
+    return h("span", { class: "badge", style: "color:" + color + ";border-color:" + color, text: label });
+  }
+  function docTitle(id) { return (docs[id] && docs[id].title) || ""; }
+  function idButton(id, onclick, extra) {
+    return h("button", { class: "link", type: "button", onclick: onclick },
+      h("span", { class: "id", text: id }),
+      docTitle(id) ? h("div", { text: docTitle(id) }) : null,
+      extra || null);
+  }
+
+  // 문서 하나의 본문과 근거 소스 노트. 근거를 누르면 그 노트로 넘어간다.
+  function docSection(id, root) {
+    const doc = docs[id];
+    if (!doc) return;
+    if (doc.sources && doc.sources.length) {
+      root.appendChild(h("h3", { text: "근거 소스 노트 " + doc.sources.length + "개" }));
+      root.appendChild(h("ul", { class: "list" }, doc.sources.map((source) =>
+        h("li", null, idButton(source, () => showPanel((p) => docPanel(source, p), true))))));
+    }
+    if (doc.body) root.appendChild(h("div", { class: "body" }, markdown(doc.body)));
+    else if (doc.kind === "file" || doc.kind === "symbol") root.appendChild(h("p", { class: "note", text: "코드라 본문을 싣지 않습니다. 파일은 에디터에서 여세요." }));
+  }
+  function docPanel(id, root) {
+    const doc = docs[id] || { kind: "" };
+    root.appendChild(h("div", null, badge(kindLabel(doc.kind), "var(--muted)")));
+    root.appendChild(h("h2", { text: doc.title || id }));
+    root.appendChild(h("div", { class: "id", text: id }));
+    const meta = h("dl", { class: "meta" });
+    if (doc.date) meta.append(h("dt", { text: "날짜" }), h("dd", { text: doc.date }));
+    if (doc.path && doc.path !== id) meta.append(h("dt", { text: "파일" }), h("dd", { class: "id", text: doc.path }));
+    if (meta.firstChild) root.appendChild(meta);
+    docSection(id, root);
+  }
+
+  function header(name, parts, legend) {
+    document.getElementById("view-name").textContent = name;
+    document.title = "lore " + name.trim() + " · " + data.report.target.id;
+    const summary = document.getElementById("summary");
+    parts.forEach(([label, value]) => summary.appendChild(h("span", null, label + " ", h("b", { text: String(value) }))));
+    document.getElementById("legend").append(...legend);
+  }
+  function swatch(color, label) {
+    return h("span", null, h("span", { class: "swatch", style: "border-color:" + color + ";background:color-mix(in srgb, " + color + " 18%, transparent)" }), label);
+  }
+  function lineKey(style, label) {
+    return h("span", null, h("span", { class: "line " + style }), label);
+  }
+
+  let selectedId = null;
+  let onSelect = () => {};
+  function select(id) {
+    selectedId = id;
+    onSelect(id);
+  }
+
+  // ---------- impact: 퍼져 나가는 그래프 ----------
+  function impactView() {
+    const report = data.report;
+    const labels = data.edge_labels || {};
+    const GROUPS = [
+      ["features", "영향받는 기능"], ["files", "영향받는 파일"], ["tests", "돌려야 할 테스트"],
+      ["decisions", "지켜야 할 결정"], ["incidents", "관련 사고"]
+    ];
+    const GROUP_KIND = { features: "feature", files: "file", tests: "test", decisions: "decision", incidents: "incident" };
+    const ORDER = { feature: 0, symbol: 1, file: 2, test: 3, decision: 4, incident: 5, source: 6 };
+    const nodes = new Map();
+    const edges = new Map();
+    const node = (id) => {
+      if (!nodes.has(id)) nodes.set(id, { id, entries: [], hop: null, rank: null, neighbors: new Set() });
+      return nodes.get(id);
+    };
+    const stepKey = (step) => step.src + "\u0000" + step.dst + "\u0000" + step.kind;
+    const target = node(report.target.id);
+    target.target = true;
+    for (const [group] of GROUPS) {
+      for (const item of report[group]) {
+        const n = node(item.id);
+        n.entries.push({ group, item });
+        if (n.hop === null || item.hop < n.hop) n.hop = item.hop;
+        for (const step of item.path) {
+          const key = stepKey(step);
+          if (!edges.has(key)) edges.set(key, Object.assign({ key }, step));
+          node(step.src).neighbors.add(step.dst);
+          node(step.dst).neighbors.add(step.src);
+        }
+      }
+    }
+    for (const n of nodes.values()) {
+      if (n.target) n.kind = report.target.kind;
+      else if (n.entries.length) n.kind = GROUP_KIND[n.entries[0].group];
+      else if (docs[n.id]) n.kind = docs[n.id].kind;
+      else n.kind = n.id.includes("#") ? "symbol" : "file";
+      n.title = docTitle(n.id) || (n.entries.find((e) => e.item.title) || { item: {} }).item.title || "";
+    }
+
+    // 열: 대상에서 엣지를 몇 번 건넜는지.
+    target.rank = 0;
+    const queue = [target];
+    while (queue.length) {
+      const n = queue.shift();
+      for (const id of [...n.neighbors].sort()) {
+        const m = nodes.get(id);
+        if (m.rank === null) { m.rank = n.rank + 1; queue.push(m); }
+      }
+    }
+    for (const n of nodes.values()) if (n.rank === null) n.rank = 1;
+    const columns = [];
+    for (const n of nodes.values()) (columns[n.rank] = columns[n.rank] || []).push(n);
+    const order = (a, b) => (ORDER[a.kind] ?? 9) - (ORDER[b.kind] ?? 9) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    columns.forEach((col) => col && col.sort(order));
+    // 앞 열의 이웃 가까이에 두어 엣지가 덜 엇갈리게 한다.
+    for (let c = 1; c < columns.length; c++) {
+      if (!columns[c] || !columns[c - 1]) continue;
+      const index = new Map(columns[c - 1].map((n, i) => [n.id, i]));
+      const bary = (n) => {
+        const near = [...n.neighbors].filter((id) => index.has(id)).map((id) => index.get(id));
+        return near.length ? near.reduce((a, b) => a + b, 0) / near.length : Infinity;
+      };
+      const keyed = columns[c].map((n) => [bary(n), n]);
+      keyed.sort((a, b) => (a[0] - b[0]) || order(a[1], b[1]));
+      columns[c] = keyed.map((pair) => pair[1]);
+    }
+
+    // 크기와 자리.
+    const PAD_X = 12, MIN_W = 150, MAX_W = 300, GAP_Y = 12, GAP_X = 96;
+    for (const n of nodes.values()) {
+      const label = (n.target ? "대상 · " : "") + (n.entries.length && n.entries[0].group === "tests" ? "테스트" : kindLabel(n.kind));
+      n.label = label;
+      const want = Math.max(width(label, FONT.kind) + 8 + width(n.id, FONT.id), n.title ? width(n.title, FONT.title) : 0) + PAD_X * 2;
+      n.w = Math.max(MIN_W, Math.min(MAX_W, Math.ceil(want)));
+      n.h = n.title ? 48 : 32;
+    }
+    let x = 0;
+    const heights = columns.map((col) => col ? col.reduce((sum, n) => sum + n.h + GAP_Y, -GAP_Y) : 0);
+    const tallest = Math.max(...heights, 0);
+    columns.forEach((col, c) => {
+      if (!col) return;
+      const colW = Math.max(...col.map((n) => n.w));
+      let y = (tallest - heights[c]) / 2;
+      for (const n of col) {
+        n.x = x;
+        n.y = y;
+        n.w = colW;
+        y += n.h + GAP_Y;
+      }
+      x += colW + GAP_X;
+    });
+    content = { x: -20, y: -20, w: Math.max(1, x - GAP_X) + 40, h: tallest + 40 };
+
+    // 그리기.
+    const edgeLayer = s("g");
+    const nodeLayer = s("g");
+    viewport.replaceChildren(edgeLayer, nodeLayer);
+    for (const edge of [...edges.values()].sort((a, b) => (a.key < b.key ? -1 : 1))) {
+      const a = nodes.get(edge.src), b = nodes.get(edge.dst);
+      let x1, x2, y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, d;
+      if (a.rank === b.rank) {
+        x1 = a.x + a.w; x2 = b.x + b.w;
+        const bend = 40 + Math.abs(y2 - y1) * 0.15;
+        d = "M" + x1 + "," + y1 + " C" + (x1 + bend) + "," + y1 + " " + (x2 + bend) + "," + y2 + " " + x2 + "," + y2;
+      } else {
+        const forward = a.rank < b.rank;
+        x1 = forward ? a.x + a.w : a.x;
+        x2 = forward ? b.x : b.x + b.w;
+        const dx = (x2 - x1) / 2;
+        d = "M" + x1 + "," + y1 + " C" + (x1 + dx) + "," + y1 + " " + (x2 - dx) + "," + y2 + " " + x2 + "," + y2;
+      }
+      const inferred = edge.origin !== "frontmatter";
+      const path = s("path", { d, "marker-end": "url(#arrow)" });
+      const label = s("text", { class: "edge-label", x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 4, "text-anchor": "middle", text: (labels[edge.kind] || edge.kind) + (inferred ? " (추론)" : "") });
+      edge.el = s("g", { class: "edge" + (inferred ? " inferred" : "") }, path, label);
+      edge.path = path;
+      edgeLayer.appendChild(edge.el);
+    }
+    for (const col of columns) {
+      if (!col) continue;
+      for (const n of col) {
+        const color = n.target && n.hop === null ? "var(--hl)" : hopColor(n.hop);
+        const kindText = s("text", { class: "kind", x: PAD_X, y: n.title ? 18 : 20, fill: color, text: n.label });
+        const idX = PAD_X + width(n.label, FONT.kind) + 8;
+        const children = [
+          s("rect", { width: n.w, height: n.h, rx: 8, fill: "color-mix(in srgb, " + color + " 12%, var(--surface))", stroke: color }),
+          kindText,
+          s("text", { class: "nid mono", x: idX, y: n.title ? 18 : 20, text: fit(n.id, FONT.id, n.w - idX - PAD_X) })
+        ];
+        if (n.title) children.push(s("text", { class: "title", x: PAD_X, y: 37, text: fit(n.title, FONT.title, n.w - PAD_X * 2) }));
+        children.push(s("title", { text: n.id + (n.title ? "\n" + n.title : "") }));
+        n.el = s("g", {
+          class: "node" + (n.target ? " target" : ""),
+          transform: "translate(" + n.x + "," + n.y + ")",
+          onclick: (event) => { event.stopPropagation(); select(n.id); },
+          onmouseenter: () => highlight(n.id),
+          onmouseleave: () => highlight(selectedId)
+        }, children);
+        nodeLayer.appendChild(n.el);
+      }
+    }
+
+    // 강조: 그 노드로 온 길(항목마다 하나)을 모두 밝힌다.
+    function highlight(id) {
+      for (const n of nodes.values()) n.el.classList.remove("hl", "selected");
+      for (const e of edges.values()) { e.el.classList.remove("hl"); e.path.setAttribute("marker-end", "url(#arrow)"); }
+      if (!id || !nodes.has(id)) { svg.classList.remove("focus"); return; }
+      svg.classList.add("focus");
+      const n = nodes.get(id);
+      n.el.classList.add("hl");
+      if (id === selectedId) n.el.classList.add("selected");
+      target.el.classList.add("hl");
+      for (const entry of n.entries) {
+        for (const step of entry.item.path) {
+          const e = edges.get(stepKey(step));
+          e.el.classList.add("hl");
+          e.path.setAttribute("marker-end", "url(#arrow-hl)");
+          nodes.get(step.src).el.classList.add("hl");
+          nodes.get(step.dst).el.classList.add("hl");
+        }
+      }
+      // 길이 없는 노드(대상, 경로 중간의 노드)는 닿은 엣지를 밝힌다.
+      if (!n.entries.length || n.target) {
+        for (const e of edges.values()) {
+          if (e.src === id || e.dst === id) {
+            e.el.classList.add("hl");
+            nodes.get(e.src).el.classList.add("hl");
+            nodes.get(e.dst).el.classList.add("hl");
+          }
+        }
+      }
+    }
+
+    function describeStep(step) {
+      return h("div", { class: "path-step" },
+        h("span", { class: "id", text: step.src }), " ",
+        h("b", { text: labels[step.kind] || step.kind }), " ",
+        h("span", { class: "id", text: step.dst }),
+        h("span", { class: "chip", text: step.origin === "frontmatter" ? "선언" : "추론" }));
+    }
+    function nodePanel(id, root) {
+      const n = nodes.get(id);
+      root.appendChild(h("div", null, badge(n.label, n.target && n.hop === null ? "var(--hl)" : hopColor(n.hop))));
+      root.appendChild(h("h2", { text: n.title || n.id }));
+      root.appendChild(h("div", { class: "id", text: n.id }));
+      if (n.target) root.appendChild(h("p", { class: "note", text: "조회한 대상입니다." }));
+      for (const entry of n.entries) {
+        const item = entry.item;
+        const group = GROUPS.find((g) => g[0] === entry.group)[1];
+        root.appendChild(h("h3", null, group,
+          h("span", { class: "chip", text: item.hop === 0 ? "직접" : item.hop + "홉" }),
+          h("span", { class: "chip", text: item.evidence === "declared" ? "선언" : "추론" })));
+        if (item.path.length) root.appendChild(h("div", null, item.path.map(describeStep)));
+        else root.appendChild(h("p", { class: "note", text: "대상 자신입니다." }));
+      }
+      if (!n.entries.length && !n.target) root.appendChild(h("p", { class: "note", text: "다른 항목의 도달 경로 중간에 있는 노드입니다." }));
+      const doc = docs[id];
+      if (doc && doc.path && doc.path !== id) root.appendChild(h("dl", { class: "meta" }, h("dt", { text: "파일" }), h("dd", { class: "id", text: doc.path })));
+      docSection(id, root);
+    }
+    function summaryPanel(root) {
+      root.appendChild(h("div", null, badge("대상 · " + kindLabel(report.target.kind), "var(--hl)")));
+      root.appendChild(h("h2", { text: docTitle(report.target.id) || report.target.id }));
+      root.appendChild(h("div", { class: "id", text: report.target.id }));
+      root.appendChild(h("p", { class: "note", text: "노드에 마우스를 올리면 대상에서 온 길이 강조됩니다. 누르면 자세한 내용과 본문을 봅니다." }));
+      for (const [group, title] of GROUPS) {
+        const items = report[group];
+        root.appendChild(h("h3", { text: title + " " + items.length + "개" }));
+        if (!items.length) { root.appendChild(h("p", { class: "note", text: "없음" })); continue; }
+        root.appendChild(h("ul", { class: "list" }, items.map((item) => h("li", null,
+          h("button", { class: "link", type: "button", onclick: () => select(item.id) },
+            h("span", { class: "id", text: item.id }),
+            h("span", { class: "chip", text: item.hop === 0 ? "직접" : item.hop + "홉" }),
+            item.evidence === "inferred" ? h("span", { class: "chip", text: "추론" }) : null,
+            (item.title || docTitle(item.id)) ? h("div", { text: item.title || docTitle(item.id) }) : null)))));
+      }
+    }
+    onSelect = (id) => {
+      highlight(id);
+      if (id && nodes.has(id)) showPanel((root) => nodePanel(id, root), false);
+      else showPanel(summaryPanel, false);
+    };
+
+    const count = (name) => report[name].length;
+    header(" impact", [
+      ["대상", report.target.id], ["홉", report.hop],
+      ["엣지", report.edges.map((e) => labels[e] || e).join(", ")],
+      ["기능", count("features")], ["파일", count("files")], ["테스트", count("tests")],
+      ["결정", count("decisions")], ["사고", count("incidents")]
+    ], [
+      swatch("var(--hop0)", "홉 0"), swatch("var(--hop1)", "홉 1"), swatch("var(--hop2)", "홉 2"),
+      swatch("var(--hop3)", "홉 3+"), swatch("var(--hopx)", "경로 중간"),
+      lineKey("", "선언"), lineKey("dashed", "추론(정적 분석)")
+    ]);
+    if (nodes.size === 1) {
+      const empty = document.getElementById("empty");
+      empty.hidden = false;
+      empty.textContent = "대상에서 닿는 항목이 없습니다.";
+    }
+  }
+
+  // ---------- why: 기능별 타임라인 ----------
+  function whyView() {
+    const report = data.report;
+    const DAY = 86400000;
+    const toTime = (date) => (date ? Date.parse(date + "T00:00:00Z") : null);
+    const byDate = (a, b) => ((a.date || "9999") < (b.date || "9999") ? -1 : (a.date || "9999") > (b.date || "9999") ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+    // 레인: 기능마다 하나. 기록으로 물었으면 그 기록과 대체·관련 기록으로 하나.
+    const lanes = [];
+    for (const feature of report.features) {
+      lanes.push({ id: feature.id, title: feature.title, feature: true, records: feature.decisions.concat(feature.incidents).sort(byDate) });
+    }
+    if (report.records.length) {
+      const main = report.records[0];
+      const seen = new Map([[main.id, main]]);
+      const around = [main.supersedes, main.superseded_by].concat(main.related || []).filter(Boolean);
+      for (const id of around) {
+        const doc = docs[id];
+        if (!doc || seen.has(id)) continue;
+        seen.set(id, { id, kind: doc.kind, date: doc.date, title: doc.title || id, status: doc.status, features: [], related: [] });
+      }
+      // 기록 사이의 대체 관계는 주 기록의 것만 안다. 주변 기록 쪽에도 같은 관계를 적어 화살표를 잇는다.
+      if (main.supersedes && seen.has(main.supersedes)) seen.get(main.supersedes).superseded_by = main.id;
+      if (main.superseded_by && seen.has(main.superseded_by)) seen.get(main.superseded_by).supersedes = main.id;
+      for (const id of main.related || []) if (seen.has(id)) seen.get(id).related = [main.id];
+      lanes.push({ id: main.id, title: "대상 기록과 이어진 기록", feature: false, records: [...seen.values()].sort(byDate) });
+    }
+
+    const all = lanes.flatMap((lane) => lane.records);
+    const times = all.map((r) => toTime(r.date)).filter((t) => t !== null);
+    const min = times.length ? Math.min(...times) : 0;
+    const max = times.length ? Math.max(...times) : 0;
+    const span = Math.max(1, (max - min) / DAY);
+    const CARD_W = 210, CARD_H = 62, ROW_GAP = 10, LEFT = 220, LANE_HEAD = 34, LANE_PAD = 14, LANE_GAP = 18;
+    const plot = Math.min(2600, Math.max(760, Math.max(...lanes.map((l) => l.records.length), 1) * 150));
+    const undatedX = LEFT + plot + CARD_W + 60;
+    const xOf = (record) => {
+      const t = toTime(record.date);
+      if (t === null) return undatedX;
+      return LEFT + (times.length > 1 && max > min ? ((t - min) / DAY / span) * plot : 0);
+    };
+    const hasUndated = all.some((r) => !r.date);
+    const right = (hasUndated ? undatedX : LEFT + plot) + CARD_W;
+
+    // 레인 안에서 겹치면 아래 줄로 내린다.
+    const AXIS_H = 34;
+    let y = AXIS_H;
+    for (const lane of lanes) {
+      const rows = [];
+      lane.cards = lane.records.map((record) => {
+        const x = xOf(record);
+        let row = rows.findIndex((end) => end + 12 <= x);
+        if (row === -1) { row = rows.length; rows.push(0); }
+        rows[row] = x + CARD_W;
+        return { record, x, row };
+      });
+      const rowCount = Math.max(1, rows.length);
+      lane.y = y;
+      lane.h = LANE_HEAD + LANE_PAD + rowCount * (CARD_H + ROW_GAP) - ROW_GAP + LANE_PAD;
+      for (const card of lane.cards) card.y = y + LANE_HEAD + LANE_PAD + card.row * (CARD_H + ROW_GAP);
+      y += lane.h + LANE_GAP;
+    }
+    const bottom = y - LANE_GAP;
+    content = { x: -10, y: 0, w: right + 30, h: bottom + 20 };
+
+    const gridLayer = s("g", { class: "axis" });
+    const laneLayer = s("g");
+    const linkLayer = s("g");
+    const cardLayer = s("g");
+    viewport.replaceChildren(gridLayer, laneLayer, linkLayer, cardLayer);
+
+    // 날짜 눈금: 달의 첫날. 눈금이 너무 적으면 처음과 끝 날짜를 함께 적는다.
+    if (times.length) {
+      const ticks = [];
+      const first = new Date(min);
+      let cursor = Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + (first.getUTCDate() === 1 ? 0 : 1), 1);
+      const stepMonths = Math.max(1, Math.ceil(span / 30 / 12));
+      while (cursor <= max) {
+        const d = new Date(cursor);
+        ticks.push([cursor, d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0")]);
+        cursor = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + stepMonths, 1);
+      }
+      if (ticks.length < 2) {
+        ticks.length = 0;
+        ticks.push([min, new Date(min).toISOString().slice(0, 10)]);
+        if (max > min) ticks.push([max, new Date(max).toISOString().slice(0, 10)]);
+      }
+      for (const [t, label] of ticks) {
+        const tx = xOf({ date: new Date(t).toISOString().slice(0, 10) });
+        gridLayer.append(
+          s("line", { x1: tx, x2: tx, y1: AXIS_H - 8, y2: bottom }),
+          s("text", { x: tx + 4, y: AXIS_H - 14, text: label }));
+      }
+    }
+    if (hasUndated) gridLayer.appendChild(s("text", { x: undatedX, y: AXIS_H - 14, text: "날짜 없음" }));
+
+    const cards = [];
+    for (const lane of lanes) {
+      laneLayer.append(
+        s("rect", { class: "lane-bg", x: 0, y: lane.y, width: right + 20, height: lane.h, rx: 10 }),
+        s("text", {
+          class: "lane-title", x: 14, y: lane.y + 22,
+          text: fit(lane.title || lane.id, FONT.title, LEFT - 30),
+          onclick: (event) => { event.stopPropagation(); if (lane.feature) showPanel((root) => docPanel(lane.id, root), false); }
+        }),
+        s("text", { class: "lane-id mono", x: 14, y: lane.y + 40, text: fit(lane.feature ? lane.id : "", FONT.small, LEFT - 30) }));
+      if (!lane.cards.length) laneLayer.appendChild(s("text", { class: "lane-id", x: LEFT, y: lane.y + LANE_HEAD + 28, text: "연결된 결정과 사고가 없습니다." }));
+      for (const card of lane.cards) {
+        const r = card.record;
+        const superseded = !!r.superseded_by;
+        const proposed = r.kind === "decision" && r.status === "proposed";
+        const mentioned = r.mentioned && r.mentioned.length;
+        const kindText = r.kind === "decision" ? (superseded ? "결정 · 대체됨" : proposed ? "결정 · 제안" : "결정") : kindLabel(r.kind);
+        const children = [
+          s("rect", { class: "box", width: CARD_W, height: CARD_H, rx: 9 }),
+          s("text", { class: "kind", x: 10, y: 17, text: kindText }),
+          s("text", { class: "date", x: CARD_W - 10, y: 17, "text-anchor": "end", text: r.date || "날짜 없음" }),
+          s("text", { class: "title", x: 10, y: 36, text: fit(r.title, FONT.title, CARD_W - 20) }),
+          s("text", { class: "nid mono", x: 10, y: 53, text: fit(r.id, FONT.small, CARD_W - 20) }),
+          s("title", { text: r.id + "\n" + r.title })
+        ];
+        if (mentioned) {
+          children.push(s("g", { class: "tag", transform: "translate(" + (CARD_W - 52) + ",-9)" },
+            s("rect", { width: 46, height: 16, rx: 8 }),
+            s("text", { x: 23, y: 12, "text-anchor": "middle", text: "언급됨" })));
+        }
+        card.el = s("g", {
+          class: "card " + r.kind + (superseded ? " superseded" : "") + (proposed ? " proposed" : "") + (mentioned ? " mentioned" : ""),
+          transform: "translate(" + card.x + "," + card.y + ")",
+          onclick: (event) => { event.stopPropagation(); select(r.id); },
+          onmouseenter: () => highlight(r.id),
+          onmouseleave: () => highlight(selectedId)
+        }, children);
+        card.lane = lane;
+        cardLayer.appendChild(card.el);
+        cards.push(card);
+      }
+    }
+
+    // 잇는 선: 대체된 결정 → 대체한 결정, 사고 → 사고가 낳은 결정. 같은 레인 안에서만 잇는다.
+    const links = [];
+    const connect = (from, to, kind) => {
+      const a = from, b = to;
+      const forward = a.x <= b.x;
+      const sameColumn = Math.abs(a.x - b.x) < CARD_W;
+      let x1, y1, x2, y2, d;
+      if (sameColumn) {
+        x1 = a.x + CARD_W; y1 = a.y + CARD_H / 2; x2 = b.x + CARD_W; y2 = b.y + CARD_H / 2;
+        const bend = 36;
+        d = "M" + x1 + "," + y1 + " C" + (x1 + bend) + "," + y1 + " " + (x2 + bend) + "," + y2 + " " + x2 + "," + y2;
+      } else {
+        x1 = forward ? a.x + CARD_W : a.x; y1 = a.y + CARD_H / 2;
+        x2 = forward ? b.x : b.x + CARD_W; y2 = b.y + CARD_H / 2;
+        const dx = (x2 - x1) / 2;
+        d = "M" + x1 + "," + y1 + " C" + (x1 + dx) + "," + y1 + " " + (x2 - dx) + "," + y2 + " " + x2 + "," + y2;
+      }
+      const marker = kind === "supersedes" ? "url(#arrow-decision)" : "url(#arrow-incident)";
+      const path = s("path", { d, "marker-end": marker });
+      const label = s("text", { class: "edge-label", x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 5, "text-anchor": "middle", text: kind === "supersedes" ? "대체됨 → 새 결정" : (data.edge_labels.triggers || "유발함") });
+      const el = s("g", { class: "edge " + kind }, path, label);
+      linkLayer.appendChild(el);
+      links.push({ from: a.record.id, to: b.record.id, el });
+    };
+    for (const lane of lanes) {
+      const byId = new Map(lane.cards.map((c) => [c.record.id, c]));
+      for (const card of lane.cards) {
+        const r = card.record;
+        if (r.superseded_by && byId.has(r.superseded_by)) connect(card, byId.get(r.superseded_by), "supersedes");
+        if (r.kind === "incident") for (const id of r.related || []) if (byId.has(id)) connect(card, byId.get(id), "triggers");
+      }
+    }
+
+    function highlight(id) {
+      for (const card of cards) card.el.classList.remove("hl", "selected");
+      for (const link of links) link.el.classList.remove("hl");
+      if (!id) { svg.classList.remove("focus"); return; }
+      svg.classList.add("focus");
+      const near = new Set([id]);
+      for (const link of links) {
+        if (link.from === id || link.to === id) { link.el.classList.add("hl"); near.add(link.from); near.add(link.to); }
+      }
+      for (const card of cards) {
+        if (near.has(card.record.id)) card.el.classList.add("hl");
+        if (card.record.id === id && id === selectedId) card.el.classList.add("selected");
+      }
+    }
+
+    function findRecord(id) {
+      for (const card of cards) if (card.record.id === id) return card.record;
+      return null;
+    }
+    function recordPanel(id, root) {
+      const r = findRecord(id);
+      if (!r) { docPanel(id, root); return; }
+      const color = r.kind === "decision" ? "var(--decision)" : r.kind === "incident" ? "var(--incident)" : "var(--source)";
+      let state = null;
+      if (r.kind === "decision") state = r.superseded_by ? "대체됨" : r.status === "proposed" ? "제안" : "유효";
+      root.appendChild(h("div", null, badge(kindLabel(r.kind) + (state ? " · " + state : ""), color),
+        r.mentioned && r.mentioned.length ? badge("언급됨", "var(--accent)") : null));
+      root.appendChild(h("h2", { text: r.title }));
+      root.appendChild(h("div", { class: "id", text: r.id }));
+      const go = (other) => () => showPanel((p) => (findRecord(other) ? recordPanel(other, p) : docPanel(other, p)), true);
+      const meta = h("dl", { class: "meta" });
+      meta.append(h("dt", { text: "날짜" }), h("dd", { text: r.date || "없음" }));
+      if (r.path) meta.append(h("dt", { text: "파일" }), h("dd", { class: "id", text: r.path }));
+      if (r.supersedes) meta.append(h("dt", { text: "대체함" }), h("dd", null, h("button", { class: "link inline", type: "button", onclick: go(r.supersedes), text: r.supersedes })));
+      if (r.superseded_by) meta.append(h("dt", { text: "대체됨" }), h("dd", null, h("button", { class: "link inline", type: "button", onclick: go(r.superseded_by), text: r.superseded_by })));
+      if (r.features && r.features.length) meta.append(h("dt", { text: "기능" }), h("dd", null, r.features.map((f) => h("button", { class: "link inline", type: "button", onclick: go(f), text: f }))));
+      if (r.related && r.related.length) meta.append(h("dt", { text: r.kind === "decision" ? "낳은 사고" : r.kind === "incident" ? "낳은 결정" : "근거로 삼은 기록" }), h("dd", null, r.related.map((f) => h("button", { class: "link inline", type: "button", onclick: go(f), text: f }))));
+      if (r.mentioned && r.mentioned.length) meta.append(h("dt", { text: "언급" }), h("dd", { class: "id", text: r.mentioned.join(", ") }));
+      root.appendChild(meta);
+      if (r.links && r.links.length) {
+        root.appendChild(h("h3", { text: "원본 링크" }));
+        root.appendChild(h("ul", { class: "list" }, r.links.filter((l) => /^https?:\/\//i.test(l)).map((l) =>
+          h("li", null, h("a", { href: l, target: "_blank", rel: "noopener noreferrer", class: "id", text: l })))));
+      }
+      docSection(r.id, root);
+    }
+    function summaryPanel(root) {
+      const t = report.target;
+      root.appendChild(h("div", null, badge("대상 · " + kindLabel(t.kind), "var(--hl)")));
+      root.appendChild(h("h2", { text: docTitle(t.id) || t.id }));
+      root.appendChild(h("div", { class: "id", text: t.id }));
+      if (t.mentions && t.mentions.length) root.appendChild(h("p", { class: "note" }, "본문에 ", h("code", { text: t.mentions.join(", ") }), " 가 적힌 기록은 \"언급됨\"으로 표시합니다. 이 연결의 근거는 추론입니다."));
+      root.appendChild(h("p", { class: "note", text: "카드를 누르면 본문과 근거 소스 노트를 봅니다. 기능 이름을 누르면 스펙 본문을 봅니다." }));
+      for (const lane of lanes) {
+        root.appendChild(h("h3", { text: (lane.title || lane.id) + " · " + lane.records.length + "건" }));
+        if (!lane.records.length) { root.appendChild(h("p", { class: "note", text: "없음" })); continue; }
+        root.appendChild(h("ul", { class: "list" }, lane.records.map((r) => h("li", null,
+          h("button", { class: "link", type: "button", onclick: () => select(r.id) },
+            h("span", { class: "muted", text: (r.date || "날짜 없음") + " · " + kindLabel(r.kind) }),
+            r.superseded_by ? h("span", { class: "chip", text: "대체됨" }) : null,
+            r.mentioned && r.mentioned.length ? h("span", { class: "chip", text: "언급됨" }) : null,
+            h("div", { text: r.title }))))));
+      }
+    }
+    onSelect = (id) => {
+      highlight(id);
+      if (id) showPanel((root) => recordPanel(id, root), false);
+      else showPanel(summaryPanel, false);
+    };
+
+    const unique = new Map(all.map((r) => [r.id, r]));
+    const countKind = (kind) => [...unique.values()].filter((r) => r.kind === kind).length;
+    header(" why", [
+      ["대상", report.target.id], ["깊이", report.depth],
+      ["기능", report.features.length], ["결정", countKind("decision")], ["사고", countKind("incident")]
+    ], [
+      swatch("var(--decision)", "결정"), swatch("var(--incident)", "사고"),
+      h("span", { style: "opacity:.45" }, swatch("var(--decision)", "대체된 결정")),
+      lineKey("", "대체"), lineKey("dotted", "사고가 낳은 결정")
+    ]);
+    if (!lanes.length) {
+      const empty = document.getElementById("empty");
+      empty.hidden = false;
+      empty.textContent = "연결된 기능이 없습니다. 이 파일을 맡은 스펙이 없을 수 있습니다.";
+    }
+  }
+
+  if (!data) return;
+  if (data.view === "impact") impactView(); else whyView();
+  document.title += " · lore " + data.version;
+  select(null);
+  fitView();
+})();
+</script>
+</body>
+</html>

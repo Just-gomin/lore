@@ -25,6 +25,7 @@ pub mod resolve;
 pub mod source;
 pub mod symbols;
 pub mod sync;
+pub mod visual;
 pub mod why;
 
 use std::path::Path;
@@ -147,12 +148,33 @@ fn execute(request: Request, cwd: &Path, for_human: bool) -> Outcome {
                     .and_then(|config| add_source::add_source(&config, &input, date.as_deref()))
             })
             .map(|report| output::success(&report, for_human, add_source::render_report)),
-        Request::Impact { target, hop, edges } => config::discover(cwd)
-            .and_then(|config| impact::impact(&config, cwd, &target, hop, &edges))
-            .map(|report| output::success(&report, for_human, impact::render)),
-        Request::Why { target, depth } => config::discover(cwd)
-            .and_then(|config| why::why(&config, cwd, &target, depth))
-            .map(|report| output::success(&report, for_human, why::render)),
+        Request::Impact {
+            target,
+            hop,
+            edges,
+            html,
+        } => config::discover(cwd)
+            .and_then(|config| {
+                let report = impact::impact(&config, cwd, &target, hop, &edges)?;
+                if let Some(path) = &html {
+                    visual::write_impact(&config, cwd, &report, path)?;
+                }
+                Ok(report)
+            })
+            .map(|report| visual::success(&report, html.as_deref(), for_human, impact::render)),
+        Request::Why {
+            target,
+            depth,
+            html,
+        } => config::discover(cwd)
+            .and_then(|config| {
+                let report = why::why(&config, cwd, &target, depth)?;
+                if let Some(path) = &html {
+                    visual::write_why(&config, cwd, &report, path)?;
+                }
+                Ok(report)
+            })
+            .map(|report| visual::success(&report, html.as_deref(), for_human, why::render)),
     };
     result.unwrap_or_else(|error| output::error(&error, for_human))
 }
