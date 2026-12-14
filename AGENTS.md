@@ -4,8 +4,9 @@
 
 ## 먼저 읽을 문서
 
-- [`docs/plan/plan.md`](docs/plan/plan.md): 기획서. 무엇을 왜 만드는지와 확정한 결정 서른다섯 가지가 있습니다. 설계에 관한 질문은 여기서 먼저 찾습니다.
+- [`docs/plan/plan.md`](docs/plan/plan.md): 기획서. 무엇을 왜 만드는지와 확정한 결정 서른여섯 가지가 있습니다. 설계에 관한 질문은 여기서 먼저 찾습니다.
 - [`docs/plan/stage-4.md`](docs/plan/stage-4.md): 지금 하고 있는 4단계의 작업 순서와 완료 기준입니다. 끝난 단계는 [`stage-2.md`](docs/plan/stage-2.md), [`stage-3.md`](docs/plan/stage-3.md)에 있습니다. 그 뒤 단계는 [`stage-5.md`](docs/plan/stage-5.md)(구현을 마치고 업무 프로젝트 적용을 기다림), [`stage-6.md`](docs/plan/stage-6.md)(구현을 마치고 업무 프로젝트 확인을 기다림), [`stage-7.md`](docs/plan/stage-7.md)(구현을 마치고 업무 프로젝트 확인을 기다림)이며, 앞 단계가 끝나기 전에 미리 썼습니다.
+- [`docs/plan/visualize.md`](docs/plan/visualize.md): `lore why`와 `lore impact`의 `--html` 시각화 작업 지시서입니다.
 
 기획서와 다르게 만들어야 할 이유가 생기면 코드만 바꾸지 말고, 사람에게 묻고 기획서 9장의 결정 기록을 같은 PR에서 고칩니다.
 
@@ -43,6 +44,8 @@
 | `src/query.rs`       | 조회 준비: 디비를 최신으로 맞추고 대상 해석          |
 | `src/why.rs`         | `lore why`: ID, 파일 경로, 심볼로 결정과 사고 조회   |
 | `src/impact.rs`      | `lore impact`: 영향 범위의 다섯 묶음                 |
+| `src/visual.rs`      | `--html`: 조회 결과와 문서 본문을 HTML 한 장으로 씀  |
+| `src/visual.html`    | 시각화 페이지 틀: impact 그래프, why 타임라인        |
 | `src/report.rs`      | `lore check --report`: 근거 없는 결정과 스펙 크기 보고 |
 | `src/sync.rs`        | `lore sync`: 이름 변경에 맞춰 스펙의 경로 고치기     |
 | `src/init.rs`        | `lore init`: 기존 프로젝트 도입의 진행 상태          |
@@ -69,6 +72,7 @@
 | `tests/sync.rs`      | 고정 예제로 `lore sync`를 확인하는 테스트            |
 | `tests/init.rs`      | 고정 예제로 `lore init`을 확인하는 테스트            |
 | `tests/impact.rs`    | 고정 예제로 `lore impact`를 확인하는 테스트          |
+| `tests/visual.rs`    | `--html`이 쓰는 파일과 출력을 확인하는 테스트        |
 | `tests/extract.rs`   | 엑셀 추출기에서 결정의 근거 조회까지 잇는 통합 확인 |
 | `tests/common/`      | 고정 예제를 임시 git 레포로 만드는 도우미            |
 | `tests/fixtures/`    | 고정 예제. `payment`는 정상, `invalid`는 잘못된 입력, `analysis`는 정적 분석용 |

@@ -20,6 +20,13 @@
 
 모든 명령은 JSON을 출력합니다. 사람이 읽을 때는 `--for-human`을 붙입니다.
 
+`lore why`와 `lore impact`는 `--html <파일>`을 붙이면 결과를 브라우저에서 보는 HTML 한 장으로도 씁니다. impact는 영향 그래프, why는 결정과 사고의 타임라인입니다.
+
+```sh
+lore impact services/payment/core/charge.ts --hop=2 --html impact.html
+lore why payment-retry --html why.html
+```
+
 ## 개발
 
 Rust로 만듭니다. `Cargo.toml`은 Rust의 패키지 명세 파일로, Node.js의 `package.json`에 해당합니다. lore를 쓰는 프로젝트의 설정 파일인 `lore.config.yaml`과는 다른 파일입니다.

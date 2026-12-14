@@ -98,11 +98,15 @@ pub enum Request {
     Why {
         target: String,
         depth: Depth,
+        /// 결과를 그린 HTML을 쓸 파일.
+        html: Option<String>,
     },
     Impact {
         target: String,
         hop: u32,
         edges: Vec<EdgeKind>,
+        /// 결과를 그린 HTML을 쓸 파일.
+        html: Option<String>,
     },
     /// 기록 하나의 인자가 다른 요청보다 훨씬 커서 상자에 담는다.
     Add(Box<NewRecord>),
@@ -162,6 +166,7 @@ impl Request {
                     .flatten()
                     .filter_map(|name| EdgeKind::from_name(name))
                     .collect(),
+                html: matches.get_one::<String>(HTML).cloned(),
             },
             Command::Why => Request::Why {
                 target: matches
@@ -172,6 +177,7 @@ impl Request {
                     .get_one::<String>(DEPTH)
                     .and_then(|name| Depth::from_name(name))
                     .unwrap_or(Depth::Index),
+                html: matches.get_one::<String>(HTML).cloned(),
             },
             Command::Uninstall => Request::Uninstall {
                 dry_run: matches.get_flag(DRY_RUN),
@@ -297,6 +303,7 @@ const NO_SKILLS: &str = "no-skills";
 const NO_CI: &str = "no-ci";
 const INIT: &str = "init";
 const WITH_CONFIG: &str = "with-config";
+const HTML: &str = "html";
 
 fn parse_slug(value: &str) -> Result<String, String> {
     if is_slug(value) {
@@ -317,6 +324,11 @@ fn parse_date(value: &str) -> Result<String, String> {
 /// 쉼표로 구분한 목록 인자.
 fn list_arg(id: &'static str) -> Arg {
     Arg::new(id).long(id).value_delimiter(',').num_args(1)
+}
+
+/// `lore why`와 `lore impact`의 `--html <파일>`.
+fn html_arg() -> Arg {
+    Arg::new(HTML).long(HTML).value_name("파일").num_args(1)
 }
 
 /// 결정과 사고가 함께 받는 인자.
@@ -345,7 +357,8 @@ fn with_arguments(command: Command, definition: clap::Command) -> clap::Command 
                     .long(DEPTH)
                     .value_parser(Depth::NAMES)
                     .default_value("index"),
-            ),
+            )
+            .arg(html_arg()),
         Command::Impact => definition
             .arg(Arg::new(TARGET).required(true).value_name("ID | 파일 경로"))
             .arg(
@@ -360,7 +373,8 @@ fn with_arguments(command: Command, definition: clap::Command) -> clap::Command 
                     .value_delimiter(',')
                     .value_parser(TRAVERSABLE.map(EdgeKind::name))
                     .default_values(TRAVERSABLE.map(EdgeKind::name)),
-            ),
+            )
+            .arg(html_arg()),
         Command::Check => definition
             .arg(
                 Arg::new(ORIGINS)
@@ -560,6 +574,7 @@ mod tests {
                     Request::Why {
                         target: "payment-retry".to_string(),
                         depth: Depth::Index,
+                        html: None,
                     },
                 ),
                 Command::Impact => (
@@ -568,6 +583,7 @@ mod tests {
                         target: "common".to_string(),
                         hop: 1,
                         edges: TRAVERSABLE.to_vec(),
+                        html: None,
                     },
                 ),
                 Command::Add => (
@@ -693,6 +709,7 @@ mod tests {
                 request: Request::Why {
                     target: "a.ts".to_string(),
                     depth: Depth::Source,
+                    html: None,
                 },
                 for_human: false
             })
@@ -721,6 +738,7 @@ mod tests {
                     target: "common".to_string(),
                     hop: 2,
                     edges: vec![EdgeKind::DependsOn],
+                    html: None,
                 },
                 for_human: false
             })
@@ -731,6 +749,32 @@ mod tests {
                 Err(ParseError::InvalidArguments { .. })
             ));
         }
+    }
+
+    #[test]
+    fn why와_impact는_html_파일을_받는다() {
+        assert_eq!(
+            parse(&args(&["why", "a.ts", "--html", "why.html"])),
+            Ok(Invocation::Run {
+                request: Request::Why {
+                    target: "a.ts".to_string(),
+                    depth: Depth::Index,
+                    html: Some("why.html".to_string()),
+                },
+                for_human: false
+            })
+        );
+        assert!(matches!(
+            parse(&args(&["impact", "common", "--html=impact.html"])),
+            Ok(Invocation::Run {
+                request: Request::Impact { html: Some(path), .. },
+                ..
+            }) if path == "impact.html"
+        ));
+        assert!(matches!(
+            parse(&args(&["impact", "common", "--html"])),
+            Err(ParseError::InvalidArguments { .. })
+        ));
     }
 
     #[test]

@@ -13,11 +13,14 @@ use std::process::{Command, Stdio};
 use common::{json, lore_in, lore_with_input, repo};
 use sha2::Digest;
 
-/// `target/<프로필>/lore-extractor-xlsx`. 이 테스트 실행 파일은 `target/<프로필>/deps/`에 있다.
+/// `target/<프로필>/lore-extractor-xlsx`. 이 테스트 실행 파일은 예전 cargo에서는 `target/<프로필>/deps/`,
+/// 1.100부터는 `target/<프로필>/build/lore/<해시>/out/`에 있어, 위 폴더를 차례로 올라가며 찾는다.
 fn extractor() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let path = exe.parent()?.parent()?.join("lore-extractor-xlsx");
-    path.is_file().then_some(path)
+    exe.ancestors()
+        .skip(1)
+        .map(|dir| dir.join("lore-extractor-xlsx"))
+        .find(|path| path.is_file())
 }
 
 #[test]
