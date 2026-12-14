@@ -50,8 +50,22 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 
 /// 고정 예제를 임시 폴더에 복사하고 모든 파일을 커밋한 git 레포로 만든다.
 pub fn repo(name: &str) -> TempDir {
+    repo_from(&fixture(name))
+}
+
+/// `examples/` 아래의 샘플 프로젝트 경로.
+pub fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join(name)
+}
+
+/// `from` 폴더를 임시 폴더에 복사하고 모든 파일을 커밋한 git 레포로 만든다.
+/// 조회가 만든 `.lore/`는 복사하지 않는다.
+pub fn repo_from(from: &Path) -> TempDir {
     let dir = TempDir::new().unwrap();
-    copy_dir(&fixture(name), dir.path());
+    copy_dir(from, dir.path());
+    let _ = std::fs::remove_dir_all(dir.path().join(".lore"));
     git(dir.path(), &["init", "-q"]);
     git(dir.path(), &["add", "-A"]);
     git(dir.path(), &["commit", "-q", "-m", "fixture"]);

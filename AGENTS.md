@@ -74,8 +74,10 @@
 | `tests/impact.rs`    | 고정 예제로 `lore impact`를 확인하는 테스트          |
 | `tests/visual.rs`    | `--html`이 쓰는 파일과 출력을 확인하는 테스트        |
 | `tests/extract.rs`   | 엑셀 추출기에서 결정의 근거 조회까지 잇는 통합 확인 |
+| `tests/example.rs`   | `examples/shop`에서 검사, 조회, `--html`, README 명령이 도는지 확인 |
 | `tests/common/`      | 고정 예제를 임시 git 레포로 만드는 도우미            |
 | `tests/fixtures/`    | 고정 예제. `payment`는 정상, `invalid`는 잘못된 입력, `analysis`는 정적 분석용 |
+| `examples/shop/`     | 사람이 명령을 시험해 보는 샘플 프로젝트. 기록이나 안내문이 바뀌면 [README](examples/shop/README.md)의 "바꿀 때"를 따릅니다 |
 
 ## 작업 방법
 

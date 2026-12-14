@@ -1,0 +1,18 @@
+version: 1
+
+project:
+  docs: docs
+
+analysis:
+  language: typescript
+
+channels:
+  - id: github
+    tool: lore-connector-github
+    sensitivity: normal
+  - id: slack
+    tool: agent
+    sensitivity: normal
+  - id: kakaotalk
+    tool: agent
+    sensitivity: sensitive
