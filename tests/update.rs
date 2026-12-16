@@ -388,6 +388,11 @@ fn 실패하면_실행_파일도_프로젝트도_바꾸지_않는다() {
     world.publish("latest", &release);
     fails(&["update"], "update", "SHA-256");
 
+    // 해시가 없는 릴리스
+    release["assets"][0]["digest"] = Value::Null;
+    world.publish("latest", &release);
+    fails(&["update"], "update", "SHA-256이 없습니다");
+
     // 이 플랫폼의 lore가 없는 릴리스
     release["assets"] = json!([]);
     world.publish("latest", &release);
@@ -405,4 +410,56 @@ fn 실패하면_실행_파일도_프로젝트도_바꾸지_않는다() {
     // 표식이 깨진 안내문
     std::fs::write(world.path("project/AGENTS.md"), "<!-- lore:begin v1 -->\n").unwrap();
     fails(&["update"], "broken_marker", "AGENTS.md");
+}
+
+#[test]
+fn 링크인_커넥터는_가리키는_파일을_바꾼다() {
+    let world = World::new();
+    let new = world.new_lore(NEW_LORE);
+    world.script("connector", "새 커넥터\n");
+    world.release(
+        "9.9.9",
+        true,
+        &[
+            ("lore", &new),
+            ("lore-connector-git", &world.path("connector")),
+        ],
+    );
+    std::fs::create_dir(world.path("real")).unwrap();
+    world.script("real/lore-connector-git", "옛 커넥터\n");
+    std::os::unix::fs::symlink(
+        world.path("real/lore-connector-git"),
+        world.path("bin/lore-connector-git"),
+    )
+    .unwrap();
+
+    assert!(world.lore(&["update"]).status.success());
+    assert!(world.path("bin/lore-connector-git").is_symlink());
+    assert_eq!(world.read("real/lore-connector-git"), "새 커넥터\n");
+    assert_eq!(std::fs::read_dir(world.path("real")).unwrap().count(), 1);
+}
+
+#[test]
+fn 실행_파일을_바꾼_뒤_실패하면_바뀐_것을_알린다() {
+    let world = World::new();
+    world.install(&[]);
+    // 미리 보기는 되지만 실제 설치는 실패하는 lore
+    let new = world.new_lore(
+        r#"#!/bin/sh
+case "$*" in
+  --version) echo '{"ok":true,"version":"9.9.9"}' ;;
+  *--dry-run*) echo '{"ok":true,"files":[]}' ;;
+  *) echo '{"ok":false,"error":{"code":"io","message":"쓸 수 없음"}}'; exit 1 ;;
+esac
+"#,
+    );
+    world.release("9.9.9", true, &[("lore", &new)]);
+
+    let output = world.lore(&["update"]);
+    assert_eq!(output.status.code(), Some(1));
+    let message = json(&output)["error"]["message"].to_string();
+    assert!(message.contains("쓸 수 없음"), "{message}");
+    assert!(message.contains("이미 바꾼 실행 파일"), "{message}");
+    assert!(message.contains("bin/lore"), "{message}");
+    assert!(!world.lore_is_current());
 }

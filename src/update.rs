@@ -61,7 +61,7 @@ struct Release {
 struct Asset {
     id: u64,
     name: String,
-    /// `sha256:<16진수>`. 예전 릴리스에는 없을 수 있다.
+    /// GitHub이 계산한 `sha256:<16진수>`. 없으면 확인할 수 없으므로 받지 않는다.
     digest: Option<String>,
 }
 
@@ -174,6 +174,9 @@ pub fn update(cwd: &Path, version: Option<&str>, dry_run: bool) -> Result<Update
             not_installed.push(name.to_string());
             continue;
         }
+        let path = path
+            .canonicalize()
+            .map_err(|error| io_error(&path, error))?;
         let file = fetch(asset, name, stage.path())?;
         let change = if read(&file)? == read(&path)? {
             Change::Unchanged
@@ -207,12 +210,16 @@ pub fn update(cwd: &Path, version: Option<&str>, dry_run: bool) -> Result<Update
         .transpose()?;
 
     if !dry_run {
+        let mut replaced = Vec::new();
         for item in staged.iter().filter(|item| item.change == Change::Updated) {
-            std::fs::rename(&item.file, &item.target)
-                .map_err(|error| io_error(&item.target, error))?;
+            replace(&item.file, &item.target).map_err(|error| after_replace(error, &replaced))?;
+            replaced.push(item.target.display().to_string());
         }
         if let Some((root, parts)) = &installed {
-            project = Some(run_install(&lore, root, *parts, false)?);
+            project = Some(
+                run_install(&lore, root, *parts, false)
+                    .map_err(|error| after_replace(error, &replaced))?,
+            );
         }
     }
 
@@ -231,6 +238,35 @@ pub fn update(cwd: &Path, version: Option<&str>, dry_run: bool) -> Result<Update
         not_installed,
         project,
     })
+}
+
+/// 이름을 바꿔 갈아 끼운다. 실행 중인 파일도 안전하게 바뀐다.
+///
+/// 링크가 가리키는 파일이 다른 파일 시스템에 있을 수 있어, 폴더가 다르면 그 폴더에 복사한 뒤 바꾼다.
+fn replace(file: &Path, target: &Path) -> Result<(), LoreError> {
+    let error = |error| io_error(target, error);
+    let dir = target.parent().unwrap_or(target);
+    if file.parent().and_then(Path::parent) == Some(dir) {
+        return std::fs::rename(file, target).map_err(error);
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(".lore-update-")
+        .tempdir_in(dir)
+        .map_err(error)?;
+    let copy = stage.path().join("new");
+    std::fs::copy(file, &copy).map_err(error)?;
+    std::fs::rename(&copy, target).map_err(error)
+}
+
+/// 일부를 이미 바꾼 뒤의 실패. 무엇이 바뀌었는지와 다시 실행하면 된다는 것을 알린다.
+fn after_replace(error: LoreError, replaced: &[String]) -> LoreError {
+    if replaced.is_empty() {
+        return error;
+    }
+    failed(format!(
+        "{error}\n이미 바꾼 실행 파일: {}. 원인을 고친 뒤 lore update를 다시 실행하면 나머지를 맞춥니다.",
+        replaced.join(", ")
+    ))
 }
 
 fn is_executable_name(name: &str) -> bool {
@@ -283,12 +319,12 @@ fn find_release(version: Option<&str>) -> Result<Release, LoreError> {
 fn fetch(asset: &Asset, name: &str, stage: &Path) -> Result<PathBuf, LoreError> {
     let endpoint = format!("repos/{RELEASE_REPO}/releases/assets/{}", asset.id);
     let bytes = gh(&["api", "-H", "Accept: application/octet-stream", &endpoint])?;
-    if let Some(expected) = asset
+    let expected = asset
         .digest
         .as_deref()
         .and_then(|digest| digest.strip_prefix("sha256:"))
-        && sha256_hex(&bytes) != expected
-    {
+        .ok_or_else(|| failed(format!("릴리스에 {}의 SHA-256이 없습니다.", asset.name)))?;
+    if sha256_hex(&bytes) != expected {
         return Err(failed(format!(
             "내려받은 {}의 SHA-256이 릴리스와 다릅니다.",
             asset.name
@@ -297,6 +333,8 @@ fn fetch(asset: &Asset, name: &str, stage: &Path) -> Result<PathBuf, LoreError> 
     let archive = stage.join(&asset.name);
     std::fs::write(&archive, bytes).map_err(|error| io_error(&archive, error))?;
     let output = Command::new("tar")
+        // root로 실행해도 묶을 때의 소유자를 되살리지 않는다.
+        .arg("-o")
         .arg("-xzf")
         .arg(&archive)
         .arg("-C")
@@ -412,7 +450,7 @@ pub fn render(report: &UpdateReport) -> String {
                 .any(|file| file.path == install::WORKFLOW_FILE && file.change == "kept")
             {
                 text.push_str(&format!(
-                    "\n\n{}은 사람이 고친 파일이라 남겼습니다. LORE_VERSION을 {}(으)로 손으로 맞추세요.",
+                    "\n\n{}은 사람이 고친 파일이라 남겼습니다. LORE_VERSION이 {}인지 확인하고, 다르면 손으로 맞추세요.",
                     install::WORKFLOW_FILE,
                     report.to
                 ));
@@ -469,6 +507,6 @@ mod tests {
             text.contains("남김    .github/workflows/lore.yml"),
             "{text}"
         );
-        assert!(text.contains("LORE_VERSION을 0.7.0(으)로"), "{text}");
+        assert!(text.contains("LORE_VERSION이 0.7.0인지"), "{text}");
     }
 }
