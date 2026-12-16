@@ -1,6 +1,6 @@
-//! 가짜 `gh`로 `lore update`가 실행 파일과 프로젝트를 맞추는 과정을 확인한다.
+//! 가짜 `curl`로 `lore update`가 실행 파일과 프로젝트를 맞추는 과정을 확인한다.
 //!
-//! 네트워크를 쓰지 않는다. `PATH` 맨 앞의 가짜 `gh`가 임시 폴더의 파일로 응답하고,
+//! 네트워크를 쓰지 않는다. `PATH` 맨 앞의 가짜 `curl`이 임시 폴더의 파일로 응답하고,
 //! 임시 폴더에 복사한 lore를 실행하므로 이 컴퓨터에 설치된 lore는 건드리지 않는다.
 
 #![cfg(unix)]
@@ -40,12 +40,12 @@ struct World {
 }
 
 impl World {
-    /// `bin/`에 지금 lore를 복사하고, `gh/`에 가짜 `gh`를 둔다.
+    /// `bin/`에 지금 lore를 복사하고, `fake/`에 가짜 `curl`을 둔다.
     fn new() -> World {
         let world = World {
             dir: TempDir::new().unwrap(),
         };
-        for dir in ["bin", "gh", "api", "project"] {
+        for dir in ["bin", "fake", "web", "project"] {
             std::fs::create_dir(world.path(dir)).unwrap();
         }
         copy(
@@ -54,13 +54,13 @@ impl World {
         );
         // 마지막 인자가 주소다. `/`를 `_`로 바꾼 파일을 낸다.
         world.script(
-            "gh/gh",
+            "fake/curl",
             r#"#!/bin/sh
-for endpoint; do :; done
-file="$LORE_TEST_API/$(echo "$endpoint" | tr / _)"
+for url; do :; done
+file="$LORE_TEST_WEB/$(echo "${url#https://}" | tr / _)"
 if [ ! -f "$file" ]; then
-  echo 'gh: Not Found (HTTP 404)' >&2
-  exit 1
+  echo "curl: (22) The requested URL returned error: ${LORE_TEST_STATUS:-404}" >&2
+  exit 22
 fi
 cat "$file"
 "#,
@@ -87,14 +87,13 @@ cat "$file"
     fn release(&self, version: &str, latest: bool, files: &[(&str, &Path)]) -> Value {
         let target = lore::update::target().expect("릴리스를 만드는 플랫폼에서 시험한다");
         let mut assets = Vec::new();
-        for (index, (name, file)) in files.iter().enumerate() {
-            let id = format!("{}{index}", version.replace('.', ""));
+        for (name, file) in files {
             let pack = self.path("pack");
             std::fs::create_dir_all(&pack).unwrap();
             copy(file, &pack.join(name));
+            let asset = format!("{name}-{target}.tar.gz");
             let archive = self.path(&format!(
-                "api/repos_Just-gomin_lore_releases_assets_{}",
-                id.parse::<u64>().unwrap()
+                "web/github.com_Just-gomin_lore_releases_download_v{version}_{asset}"
             ));
             let status = Command::new("tar")
                 .arg("-czf")
@@ -106,13 +105,12 @@ cat "$file"
                 .unwrap();
             assert!(status.success());
             assets.push(json!({
-                "id": id.parse::<u64>().unwrap(),
-                "name": format!("{name}-{target}.tar.gz"),
+                "name": asset,
                 "digest": format!("sha256:{}", sha256_hex(&std::fs::read(&archive).unwrap())),
             }));
         }
         // 다른 플랫폼의 파일은 보지 않아야 한다.
-        assets.push(json!({"id": 1, "name": "lore-other-platform.tar.gz", "digest": null}));
+        assets.push(json!({"name": "lore-other-platform.tar.gz", "digest": null}));
         let release = json!({"tag_name": format!("v{version}"), "assets": assets});
         self.publish(&format!("tags_v{version}"), &release);
         if latest {
@@ -123,7 +121,9 @@ cat "$file"
 
     fn publish(&self, name: &str, release: &Value) {
         std::fs::write(
-            self.path(&format!("api/repos_Just-gomin_lore_releases_{name}")),
+            self.path(&format!(
+                "web/api.github.com_repos_Just-gomin_lore_releases_{name}"
+            )),
             release.to_string(),
         )
         .unwrap();
@@ -136,14 +136,14 @@ cat "$file"
 
     fn lore(&self, args: &[&str]) -> Output {
         let path = std::env::join_paths(
-            std::iter::once(self.path("gh"))
+            std::iter::once(self.path("fake"))
                 .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
         )
         .unwrap();
         Command::new(self.path("bin/lore"))
             .current_dir(self.path("project"))
             .env("PATH", path)
-            .env("LORE_TEST_API", self.path("api"))
+            .env("LORE_TEST_WEB", self.path("web"))
             .env("LORE_TEST_LOG", self.path("log"))
             .args(args)
             .output()
@@ -462,4 +462,25 @@ esac
     assert!(message.contains("이미 바꾼 실행 파일"), "{message}");
     assert!(message.contains("bin/lore"), "{message}");
     assert!(!world.lore_is_current());
+}
+
+#[test]
+fn api_호출_한도를_넘으면_다시_실행할_때를_알린다() {
+    let world = World::new();
+    let path = std::env::join_paths(
+        std::iter::once(world.path("fake"))
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let output = Command::new(world.path("bin/lore"))
+        .current_dir(world.path("project"))
+        .env("PATH", path)
+        .env("LORE_TEST_WEB", world.path("web"))
+        .env("LORE_TEST_STATUS", "403")
+        .arg("update")
+        .output()
+        .unwrap();
+    let error = json(&output)["error"].clone();
+    assert_eq!(error["code"], "update");
+    assert!(error.to_string().contains("60번"), "{error}");
 }

@@ -41,7 +41,7 @@
 | `src/add.rs`         | `lore add`: 결정, 사고 기록, 스펙 만들기             |
 | `src/add_source.rs`  | `lore add source`: 등급을 적용해 소스 노트 만들기    |
 | `src/install.rs`     | `lore install`, `lore uninstall`: 안내문, 뼈대, 스킬, 워크플로 |
-| `src/update.rs`      | `lore update`: 실행 파일과 프로젝트를 릴리스 버전에 맞춤. 네트워크(`gh`)를 쓰는 유일한 곳 |
+| `src/update.rs`      | `lore update`: 실행 파일과 프로젝트를 릴리스 버전에 맞춤. 네트워크(`curl`)를 쓰는 유일한 곳 |
 | `src/check.rs`       | `lore check`: 기계적 검사와 판단이 드는 검사         |
 | `src/query.rs`       | 조회 준비: 디비를 최신으로 맞추고 대상 해석          |
 | `src/why.rs`         | `lore why`: ID, 파일 경로, 심볼로 결정과 사고 조회   |
@@ -69,7 +69,7 @@
 | `tests/add_source.rs` | 고정 예제로 `lore add source`를 확인하는 테스트     |
 | `tests/install.rs`   | 빈 레포와 기존 파일로 `lore install`을 확인하는 테스트 |
 | `tests/uninstall.rs` | 설치한 것만 걷어내는지 확인하는 테스트               |
-| `tests/update.rs`    | 가짜 `gh`로 `lore update`를 확인하는 테스트          |
+| `tests/update.rs`    | 가짜 `curl`로 `lore update`를 확인하는 테스트        |
 | `tests/skills.rs`    | 스킬과 안내문의 명령 예시가 해석되는지 확인          |
 | `tests/check.rs`     | 고정 예제로 `lore check`를 확인하는 테스트           |
 | `tests/sync.rs`      | 고정 예제로 `lore sync`를 확인하는 테스트            |

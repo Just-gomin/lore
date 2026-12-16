@@ -1,6 +1,7 @@
 //! `lore update`: 로컬 실행 파일과 현재 프로젝트를 릴리스 버전에 맞춘다.
 //!
-//! 코어에서 네트워크를 쓰는 유일한 곳이다. HTTP 라이브러리 없이 `gh`를 자식 프로세스로 부른다.
+//! 코어에서 네트워크를 쓰는 유일한 곳이다. HTTP 라이브러리 없이 `curl`을 자식 프로세스로 부르고,
+//! 공개 레포의 릴리스를 로그인 없이 받는다.
 //! 템플릿과 버전은 바이너리에 들어 있으므로, 프로젝트는 내려받은 새 lore의 `install`로 맞춘다.
 
 use std::path::{Path, PathBuf};
@@ -59,7 +60,6 @@ struct Release {
 
 #[derive(Debug, Deserialize)]
 struct Asset {
-    id: u64,
     name: String,
     /// GitHub이 계산한 `sha256:<16진수>`. 없으면 확인할 수 없으므로 받지 않는다.
     digest: Option<String>,
@@ -177,7 +177,7 @@ pub fn update(cwd: &Path, version: Option<&str>, dry_run: bool) -> Result<Update
         let path = path
             .canonicalize()
             .map_err(|error| io_error(&path, error))?;
-        let file = fetch(asset, name, stage.path())?;
+        let file = fetch(&release.tag_name, asset, name, stage.path())?;
         let change = if read(&file)? == read(&path)? {
             Change::Unchanged
         } else {
@@ -280,34 +280,50 @@ fn read(path: &Path) -> Result<Vec<u8>, LoreError> {
     std::fs::read(path).map_err(|error| io_error(path, error))
 }
 
-fn gh(args: &[&str]) -> Result<Vec<u8>, LoreError> {
-    let output = Command::new("gh").args(args).output().map_err(|error| {
-        failed(format!(
-            "gh를 실행하지 못했습니다: {error}. GitHub CLI를 설치하고 gh auth login을 실행하세요."
-        ))
-    })?;
+/// 로그인 없이 HTTPS로 받는다. 넘겨받은 주소(redirect)도 HTTPS만 따라간다.
+fn download(url: &str) -> Result<Vec<u8>, LoreError> {
+    let output = Command::new("curl")
+        .args(["--fail", "--silent", "--show-error", "--location"])
+        .args(["--proto", "=https", "--proto-redir", "=https"])
+        .args(["--connect-timeout", "15", "--retry", "2"])
+        .arg(url)
+        .output()
+        .map_err(|error| failed(format!("curl을 실행하지 못했습니다: {error}")))?;
     if output.status.success() {
         Ok(output.stdout)
     } else {
         Err(failed(format!(
-            "gh: {}",
+            "{url}을 받지 못했습니다. {}",
             String::from_utf8_lossy(&output.stderr).trim()
         )))
     }
 }
 
+/// curl이 적은 HTTP 상태인지. 종료 코드는 curl 버전과 HTTP 버전에 따라 달라 문구로 본다.
+fn is_status(message: &str, status: &str) -> bool {
+    message.contains(&format!("returned error: {status}"))
+}
+
 fn find_release(version: Option<&str>) -> Result<Release, LoreError> {
-    let endpoint = match version {
+    let releases = format!("https://api.github.com/repos/{RELEASE_REPO}/releases");
+    let url = match version {
         Some(version) => format!(
-            "repos/{RELEASE_REPO}/releases/tags/v{}",
+            "{releases}/tags/v{}",
             version.strip_prefix('v').unwrap_or(version)
         ),
         // 초안과 시험판은 나오지 않는다.
-        None => format!("repos/{RELEASE_REPO}/releases/latest"),
+        None => format!("{releases}/latest"),
     };
-    let json = gh(&["api", &endpoint]).map_err(|error| match (version, error) {
-        (Some(version), LoreError::Update { message }) if message.contains("(HTTP 404)") => {
+    let json = download(&url).map_err(|error| match (version, error) {
+        (Some(version), LoreError::Update { message }) if is_status(&message, "404") => {
             failed(format!("{version} 릴리스가 없습니다."))
+        }
+        (_, LoreError::Update { message })
+            if is_status(&message, "403") || is_status(&message, "429") =>
+        {
+            failed(format!(
+                "{message}\n로그인 없이 부르는 GitHub API는 IP마다 한 시간에 60번까지입니다. 한도를 넘었으면 한 시간 안에 풀리니 나중에 다시 실행하세요."
+            ))
         }
         (_, error) => error,
     })?;
@@ -316,9 +332,12 @@ fn find_release(version: Option<&str>) -> Result<Release, LoreError> {
 }
 
 /// 릴리스 파일을 내려받아 해시를 확인하고 푼다. 풀어 놓은 실행 파일의 경로를 돌려준다.
-fn fetch(asset: &Asset, name: &str, stage: &Path) -> Result<PathBuf, LoreError> {
-    let endpoint = format!("repos/{RELEASE_REPO}/releases/assets/{}", asset.id);
-    let bytes = gh(&["api", "-H", "Accept: application/octet-stream", &endpoint])?;
+fn fetch(tag: &str, asset: &Asset, name: &str, stage: &Path) -> Result<PathBuf, LoreError> {
+    // API 호출 한도에 들지 않는 내려받기 주소를 쓴다.
+    let bytes = download(&format!(
+        "https://github.com/{RELEASE_REPO}/releases/download/{tag}/{}",
+        asset.name
+    ))?;
     let expected = asset
         .digest
         .as_deref()

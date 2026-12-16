@@ -28,7 +28,7 @@ lore impact services/payment/core/charge.ts --hop=2 --html impact.html
 lore why payment-retry --html why.html
 ```
 
-새 릴리스가 나오면 lore를 쓰는 프로젝트에서 `lore update`를 실행합니다. 설치된 실행 파일을 바꾸고, 새 lore로 `lore install`을 다시 실행해 워크플로의 버전까지 맞춥니다. 로그인한 [`gh`](https://cli.github.com)가 필요합니다.
+새 릴리스가 나오면 lore를 쓰는 프로젝트에서 `lore update`를 실행합니다. 설치된 실행 파일을 바꾸고, 새 lore로 `lore install`을 다시 실행해 워크플로의 버전까지 맞춥니다. 공개된 릴리스를 `curl`로 받으므로 GitHub 로그인은 필요 없습니다.
 
 ```sh
 lore update --dry-run --for-human   # 바뀔 것만 봅니다
