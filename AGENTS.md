@@ -7,7 +7,7 @@
 - [`docs/plan/plan.md`](docs/plan/plan.md): 기획서. 무엇을 왜 만드는지와 확정한 결정 서른일곱 가지가 있습니다. 설계에 관한 질문은 여기서 먼저 찾습니다.
 - [`docs/plan/stage-4.md`](docs/plan/stage-4.md): 지금 하고 있는 4단계의 작업 순서와 완료 기준입니다. 끝난 단계는 [`stage-2.md`](docs/plan/stage-2.md), [`stage-3.md`](docs/plan/stage-3.md)에 있습니다. 그 뒤 단계는 [`stage-5.md`](docs/plan/stage-5.md)(구현을 마치고 업무 프로젝트 적용을 기다림), [`stage-6.md`](docs/plan/stage-6.md)(구현을 마치고 업무 프로젝트 확인을 기다림), [`stage-7.md`](docs/plan/stage-7.md)(구현을 마치고 업무 프로젝트 확인을 기다림)이며, 앞 단계가 끝나기 전에 미리 썼습니다.
 - [`docs/plan/visualize.md`](docs/plan/visualize.md): `lore why`와 `lore impact`의 `--html` 시각화 작업 지시서입니다. 구현, `v0.6.0` 릴리스, 블로그 재설치를 마쳤습니다.
-- [`docs/plan/update.md`](docs/plan/update.md): 로컬 실행 파일과 프로젝트를 릴리스 버전에 맞추는 `lore update` 작업 지시서입니다. 구현을 마치고 릴리스를 기다립니다.
+- [`docs/plan/update.md`](docs/plan/update.md): 로컬 실행 파일과 프로젝트를 릴리스 버전에 맞추는 `lore update` 작업 지시서입니다. 구현과 `v0.7.0` 릴리스를 마치고, 다음 릴리스에서 Mac의 실행 파일까지 `lore update`로 바꿔 보는 확인을 기다립니다.
 
 기획서와 다르게 만들어야 할 이유가 생기면 코드만 바꾸지 말고, 사람에게 묻고 기획서 9장의 결정 기록을 같은 PR에서 고칩니다.
 
