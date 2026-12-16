@@ -3,7 +3,7 @@
 //! 명령의 인자가 바뀌면 이 테스트가 실패해, 스킬도 같은 PR에서 고치게 한다.
 
 use lore::cli::{self, Invocation};
-use lore::install::{AGENTS_BODY, INIT_SKILLS, SKILLS};
+use lore::install::{AGENTS_BODY, INIT_SKILLS, SKILLS, skill_path};
 
 /// 마크다운에서 `lang` 코드블록의 내용을 모은다.
 fn code_blocks(text: &str, lang: &str) -> Vec<String> {
@@ -105,6 +105,16 @@ fn 스킬과_안내문의_lore_명령은_구현된_명령으로_해석된다() {
         }
     }
     assert!(checked >= 8, "확인한 명령이 너무 적습니다: {checked}");
+}
+
+#[test]
+fn 안내문은_스킬을_불러올_수_없는_에이전트에게_모든_스킬_파일을_알린다() {
+    let (intro, rest) = AGENTS_BODY.split_once("### 원칙").unwrap();
+    assert!(intro.contains(&format!("`{}`", skill_path("<이름>"))));
+    assert!(intro.contains("스킬을 불러올 수 없는 에이전트는 그 파일을 직접 읽고 따릅니다"));
+    for (name, _) in SKILLS {
+        assert!(rest.contains(&skill_path(name)), "{name}");
+    }
 }
 
 #[test]
