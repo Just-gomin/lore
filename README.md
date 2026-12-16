@@ -10,6 +10,7 @@
 | ---------------- | -------------------------------------------------------------- |
 | `lore install`   | 설정 파일, 문서 뼈대, 에이전트 안내문, 스킬, CI 워크플로 설치  |
 | `lore uninstall` | 설치한 안내문 구간, 스킬, CI 워크플로 제거                     |
+| `lore update`    | 로컬 실행 파일과 프로젝트를 릴리스 버전에 맞춤                 |
 | `lore init`      | 기존 이력 확보와 첫 디비 구축                                  |
 | `lore add`       | 결정, 사고, 소스 노트 추가                                     |
 | `lore why`       | 코드나 기능의 배경 조회                                        |
@@ -25,6 +26,13 @@
 ```sh
 lore impact services/payment/core/charge.ts --hop=2 --html impact.html
 lore why payment-retry --html why.html
+```
+
+새 릴리스가 나오면 lore를 쓰는 프로젝트에서 `lore update`를 실행합니다. 설치된 실행 파일을 바꾸고, 새 lore로 `lore install`을 다시 실행해 워크플로의 버전까지 맞춥니다. 공개된 릴리스를 `curl`로 받으므로 GitHub 로그인은 필요 없습니다.
+
+```sh
+lore update --dry-run --for-human   # 바뀔 것만 봅니다
+lore update
 ```
 
 ## 예제로 시험해 보기

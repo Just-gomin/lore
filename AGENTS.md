@@ -4,15 +4,16 @@
 
 ## 먼저 읽을 문서
 
-- [`docs/plan/plan.md`](docs/plan/plan.md): 기획서. 무엇을 왜 만드는지와 확정한 결정 서른여섯 가지가 있습니다. 설계에 관한 질문은 여기서 먼저 찾습니다.
+- [`docs/plan/plan.md`](docs/plan/plan.md): 기획서. 무엇을 왜 만드는지와 확정한 결정 서른일곱 가지가 있습니다. 설계에 관한 질문은 여기서 먼저 찾습니다.
 - [`docs/plan/stage-4.md`](docs/plan/stage-4.md): 지금 하고 있는 4단계의 작업 순서와 완료 기준입니다. 끝난 단계는 [`stage-2.md`](docs/plan/stage-2.md), [`stage-3.md`](docs/plan/stage-3.md)에 있습니다. 그 뒤 단계는 [`stage-5.md`](docs/plan/stage-5.md)(구현을 마치고 업무 프로젝트 적용을 기다림), [`stage-6.md`](docs/plan/stage-6.md)(구현을 마치고 업무 프로젝트 확인을 기다림), [`stage-7.md`](docs/plan/stage-7.md)(구현을 마치고 업무 프로젝트 확인을 기다림)이며, 앞 단계가 끝나기 전에 미리 썼습니다.
 - [`docs/plan/visualize.md`](docs/plan/visualize.md): `lore why`와 `lore impact`의 `--html` 시각화 작업 지시서입니다. 구현, `v0.6.0` 릴리스, 블로그 재설치를 마쳤습니다.
+- [`docs/plan/update.md`](docs/plan/update.md): 로컬 실행 파일과 프로젝트를 릴리스 버전에 맞추는 `lore update` 작업 지시서입니다. 구현을 마치고 릴리스를 기다립니다.
 
 기획서와 다르게 만들어야 할 이유가 생기면 코드만 바꾸지 말고, 사람에게 묻고 기획서 9장의 결정 기록을 같은 PR에서 고칩니다.
 
 ## 지켜야 할 것
 
-- lore 코어는 네트워크와 LLM 없이 동작합니다. 같은 입력에는 같은 출력을 냅니다. 요약이나 판단처럼 LLM이 필요한 일은 코어에 넣지 않고 에이전트 스킬에 둡니다.
+- lore 코어는 네트워크와 LLM 없이 동작합니다. 같은 입력에는 같은 출력을 냅니다. 릴리스를 내려받는 `lore update`만 예외이고, 다른 명령에 네트워크를 쓰지 않습니다. 요약이나 판단처럼 LLM이 필요한 일은 코어에 넣지 않고 에이전트 스킬에 둡니다.
 - 모든 명령의 기본 출력은 JSON입니다. 사람용 텍스트는 `--for-human`일 때만 냅니다. JSON일 때는 오류도 표준 출력으로 냅니다.
 - 디비는 소스에서 다시 만들 수 있는 빌드 산출물입니다. 커밋하지 않습니다.
 - 채널에서 자료를 꺼내는 커넥터와 파일을 읽는 추출기는 코어에 넣지 않습니다. 커넥터는 인자를 받아 표준 출력으로 JSON을 내는 별도 실행 파일(기획서 6장 커넥터 규약)이고 코어 크레이트에 의존하지 않습니다. 추출기는 표준 입력으로 JSON을 받아 표준 출력으로 후보를 내는 별도 실행 파일(기획서 6장 추출기 규약)이고, 역시 코어 크레이트에 의존하지 않습니다.
@@ -40,6 +41,7 @@
 | `src/add.rs`         | `lore add`: 결정, 사고 기록, 스펙 만들기             |
 | `src/add_source.rs`  | `lore add source`: 등급을 적용해 소스 노트 만들기    |
 | `src/install.rs`     | `lore install`, `lore uninstall`: 안내문, 뼈대, 스킬, 워크플로 |
+| `src/update.rs`      | `lore update`: 실행 파일과 프로젝트를 릴리스 버전에 맞춤. 네트워크(`curl`)를 쓰는 유일한 곳 |
 | `src/check.rs`       | `lore check`: 기계적 검사와 판단이 드는 검사         |
 | `src/query.rs`       | 조회 준비: 디비를 최신으로 맞추고 대상 해석          |
 | `src/why.rs`         | `lore why`: ID, 파일 경로, 심볼로 결정과 사고 조회   |
@@ -67,6 +69,7 @@
 | `tests/add_source.rs` | 고정 예제로 `lore add source`를 확인하는 테스트     |
 | `tests/install.rs`   | 빈 레포와 기존 파일로 `lore install`을 확인하는 테스트 |
 | `tests/uninstall.rs` | 설치한 것만 걷어내는지 확인하는 테스트               |
+| `tests/update.rs`    | 가짜 `curl`로 `lore update`를 확인하는 테스트        |
 | `tests/skills.rs`    | 스킬과 안내문의 명령 예시가 해석되는지 확인          |
 | `tests/check.rs`     | 고정 예제로 `lore check`를 확인하는 테스트           |
 | `tests/sync.rs`      | 고정 예제로 `lore sync`를 확인하는 테스트            |

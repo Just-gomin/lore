@@ -93,6 +93,13 @@ impl Change {
         }
     }
 
+    /// JSON에 쓰는 이름으로 찾는다.
+    pub fn from_name(name: &str) -> Option<Change> {
+        Change::ALL
+            .into_iter()
+            .find(|change| serde_json::to_value(change).is_ok_and(|value| value == name))
+    }
+
     const ALL: [Change; 5] = [
         Change::Created,
         Change::Updated,
@@ -132,6 +139,30 @@ pub struct Parts {
     pub ci: bool,
     /// `--init`: `lore init` 스킬을 설치하고, 새로 만드는 설정에 `check.scope: []`를 넣는다.
     pub init: bool,
+}
+
+/// 현재 프로젝트에 설치된 것. `AGENTS.md`에 lore 구간이 없으면 설치되지 않은 것이라 `None`이다.
+///
+/// `lore update`가 다시 설치할 때 사람이 끈 스킬과 워크플로를 되살리지 않으려고 본다.
+pub fn installed_parts(cwd: &Path) -> Result<Option<(PathBuf, Parts)>, LoreError> {
+    let Ok(root) = project_root(cwd) else {
+        return Ok(None);
+    };
+    let Some(agents) = Plan::new(&root, true).read(AGENTS_FILE)? else {
+        return Ok(None);
+    };
+    if find_section(&agents, AGENTS_FILE)?.is_none() {
+        return Ok(None);
+    }
+    let parts = Parts {
+        skills: SKILLS
+            .iter()
+            .any(|(name, _)| root.join(skill_path(name)).exists()),
+        ci: root.join(WORKFLOW_FILE).exists(),
+        // 이미 있는 init 스킬은 `--init` 없이도 새 버전으로 바뀐다.
+        init: false,
+    };
+    Ok(Some((root, parts)))
 }
 
 pub fn install(cwd: &Path, dry_run: bool, parts: Parts) -> Result<InstallReport, LoreError> {

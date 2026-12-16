@@ -63,6 +63,10 @@ pub enum LoreError {
     Git {
         message: String,
     },
+    /// 릴리스를 받거나 새 lore를 실행하지 못했다.
+    Update {
+        message: String,
+    },
     /// 디비를 읽거나 쓰지 못했다.
     Database {
         message: String,
@@ -122,6 +126,7 @@ impl fmt::Display for LoreError {
             }
             LoreError::Io { path, message } => write!(f, "{path}: {message}"),
             LoreError::Git { message } => write!(f, "git: {message}"),
+            LoreError::Update { message } => write!(f, "{message}"),
             LoreError::Database { message } => write!(f, "디비: {message}"),
             LoreError::InvalidInput { problems } => {
                 write!(f, "입력에서 문제 {}개를 찾았습니다.", problems.len())?;

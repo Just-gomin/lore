@@ -1,6 +1,7 @@
 //! lore: 결정 기록을 코드 옆에 두고 조회하는 도구.
 //!
 //! 이 크레이트는 네트워크와 LLM 없이 동작한다. 같은 입력에는 같은 출력을 낸다.
+//! 릴리스를 내려받는 `update`만 예외다.
 
 pub mod add;
 pub mod add_source;
@@ -25,6 +26,7 @@ pub mod resolve;
 pub mod source;
 pub mod symbols;
 pub mod sync;
+pub mod update;
 pub mod visual;
 pub mod why;
 
@@ -134,6 +136,8 @@ fn execute(request: Request, cwd: &Path, for_human: bool) -> Outcome {
             with_config,
         } => install::uninstall(cwd, dry_run, with_config)
             .map(|report| output::success(&report, for_human, install::render)),
+        Request::Update { version, dry_run } => update::update(cwd, version.as_deref(), dry_run)
+            .map(|report| output::success(&report, for_human, update::render)),
         Request::Install {
             dry_run,
             skills,

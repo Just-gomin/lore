@@ -45,6 +45,7 @@ fn 도움말에_모든_명령이_나온다() {
     for name in [
         "install",
         "uninstall",
+        "update",
         "init",
         "add",
         "why",

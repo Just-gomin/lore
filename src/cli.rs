@@ -8,6 +8,7 @@ use crate::add::NewRecord;
 use crate::graph::EdgeKind;
 use crate::impact::TRAVERSABLE;
 use crate::source::{Kind, is_iso_date, is_slug};
+use crate::update::parse_version;
 use crate::why::Depth;
 
 /// lore가 제공하는 명령.
@@ -15,6 +16,7 @@ use crate::why::Depth;
 pub enum Command {
     Install,
     Uninstall,
+    Update,
     Init,
     Add,
     Why,
@@ -26,9 +28,10 @@ pub enum Command {
 
 impl Command {
     /// 도움말에 보여 주는 순서.
-    pub const ALL: [Command; 9] = [
+    pub const ALL: [Command; 10] = [
         Command::Install,
         Command::Uninstall,
+        Command::Update,
         Command::Init,
         Command::Add,
         Command::Why,
@@ -42,6 +45,7 @@ impl Command {
         match self {
             Command::Install => "install",
             Command::Uninstall => "uninstall",
+            Command::Update => "update",
             Command::Init => "init",
             Command::Add => "add",
             Command::Why => "why",
@@ -56,6 +60,7 @@ impl Command {
         match self {
             Command::Install => "설정 파일, 문서 뼈대, 에이전트 안내문, 스킬, CI 워크플로 설치",
             Command::Uninstall => "설치한 안내문 구간, 스킬, CI 워크플로 제거",
+            Command::Update => "로컬 실행 파일과 프로젝트를 릴리스 버전에 맞춤",
             Command::Init => "기존 프로젝트 도입의 진행 상태",
             Command::Add => "결정, 사고, 소스 노트, 스펙 추가",
             Command::Why => "코드나 기능의 배경 조회",
@@ -113,6 +118,11 @@ pub enum Request {
     Uninstall {
         dry_run: bool,
         with_config: bool,
+    },
+    Update {
+        /// 맞출 릴리스. 없으면 최신 릴리스다.
+        version: Option<String>,
+        dry_run: bool,
     },
     Install {
         dry_run: bool,
@@ -182,6 +192,10 @@ impl Request {
             Command::Uninstall => Request::Uninstall {
                 dry_run: matches.get_flag(DRY_RUN),
                 with_config: matches.get_flag(WITH_CONFIG),
+            },
+            Command::Update => Request::Update {
+                version: matches.get_one::<String>(VERSION).cloned(),
+                dry_run: matches.get_flag(DRY_RUN),
             },
             Command::Install => Request::Install {
                 dry_run: matches.get_flag(DRY_RUN),
@@ -321,6 +335,15 @@ fn parse_date(value: &str) -> Result<String, String> {
     }
 }
 
+/// `v`를 뗀 버전을 돌려준다.
+fn parse_release(value: &str) -> Result<String, String> {
+    if parse_version(value).is_some() {
+        Ok(value.trim_start_matches('v').to_string())
+    } else {
+        Err("0.6.0처럼 X.Y.Z 형식이어야 합니다".to_string())
+    }
+}
+
 /// 쉼표로 구분한 목록 인자.
 fn list_arg(id: &'static str) -> Arg {
     Arg::new(id).long(id).value_delimiter(',').num_args(1)
@@ -395,6 +418,14 @@ fn with_arguments(command: Command, definition: clap::Command) -> clap::Command 
         Command::Init => definition.arg(Arg::new(SCOPE).long(SCOPE).value_name("폴더")),
         Command::Sync => definition
             .arg(Arg::new(BASE).long(BASE).required(true).value_name("ref"))
+            .arg(Arg::new(DRY_RUN).long(DRY_RUN).action(ArgAction::SetTrue)),
+        Command::Update => definition
+            .arg(
+                Arg::new(VERSION)
+                    .long(VERSION)
+                    .value_name("X.Y.Z")
+                    .value_parser(parse_release),
+            )
             .arg(Arg::new(DRY_RUN).long(DRY_RUN).action(ArgAction::SetTrue)),
         Command::Install => definition
             .arg(Arg::new(DRY_RUN).long(DRY_RUN).action(ArgAction::SetTrue))
@@ -610,6 +641,13 @@ mod tests {
                     Request::Uninstall {
                         dry_run: false,
                         with_config: true,
+                    },
+                ),
+                Command::Update => (
+                    vec!["update", "--version", "v0.6.0", "--dry-run"],
+                    Request::Update {
+                        version: Some("0.6.0".to_string()),
+                        dry_run: true,
                     },
                 ),
                 Command::Install => (
@@ -842,6 +880,26 @@ mod tests {
                 for_human: false
             })
         );
+    }
+
+    #[test]
+    fn update는_버전_없이도_받고_잘못된_버전은_거른다() {
+        assert_eq!(
+            parse(&args(&["update"])),
+            Ok(Invocation::Run {
+                request: Request::Update {
+                    version: None,
+                    dry_run: false
+                },
+                for_human: false
+            })
+        );
+        for bad in ["latest", "0.6", "../x"] {
+            assert!(matches!(
+                parse(&args(&["update", "--version", bad])),
+                Err(ParseError::InvalidArguments { .. })
+            ));
+        }
     }
 
     #[test]
