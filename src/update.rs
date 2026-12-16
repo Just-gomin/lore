@@ -1,0 +1,474 @@
+//! `lore update`: 로컬 실행 파일과 현재 프로젝트를 릴리스 버전에 맞춘다.
+//!
+//! 코어에서 네트워크를 쓰는 유일한 곳이다. HTTP 라이브러리 없이 `gh`를 자식 프로세스로 부른다.
+//! 템플릿과 버전은 바이너리에 들어 있으므로, 프로젝트는 내려받은 새 lore의 `install`로 맞춘다.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::LoreError;
+use crate::install::{self, Change, Parts, RELEASE_REPO};
+use crate::source::sha256_hex;
+use crate::why::display_width;
+
+const CURRENT: &str = env!("CARGO_PKG_VERSION");
+const LORE: &str = "lore";
+
+/// 갱신 결과. JSON 출력이 된다.
+#[derive(Debug, Serialize)]
+pub struct UpdateReport {
+    pub dry_run: bool,
+    /// 실행 중인 lore의 버전.
+    pub from: String,
+    /// 맞춘 릴리스의 버전.
+    pub to: String,
+    pub executables: Vec<Executable>,
+    /// 릴리스에는 있지만 `lore`와 같은 폴더에 없는 실행 파일. 새로 설치하지 않는다.
+    pub not_installed: Vec<String>,
+    /// 현재 폴더의 프로젝트에 lore가 설치되지 않았으면 없다.
+    pub project: Option<Project>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Executable {
+    pub path: String,
+    pub change: Change,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Project {
+    pub root: String,
+    pub files: Vec<ProjectFile>,
+}
+
+/// 새 lore의 `install`이 낸 항목. 새 버전이 모르는 `change`를 낼 수 있어 글자 그대로 옮긴다.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProjectFile {
+    pub path: String,
+    pub change: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Release {
+    tag_name: String,
+    assets: Vec<Asset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Asset {
+    id: u64,
+    name: String,
+    /// `sha256:<16진수>`. 예전 릴리스에는 없을 수 있다.
+    digest: Option<String>,
+}
+
+/// 내려받아 풀어 둔 실행 파일과 그것이 들어갈 자리.
+struct Staged {
+    target: PathBuf,
+    file: PathBuf,
+    change: Change,
+}
+
+fn failed(message: impl Into<String>) -> LoreError {
+    LoreError::Update {
+        message: message.into(),
+    }
+}
+
+fn io_error(path: &Path, error: std::io::Error) -> LoreError {
+    LoreError::Io {
+        path: path.display().to_string(),
+        message: error.to_string(),
+    }
+}
+
+/// `X.Y.Z`를 견줄 수 있는 값으로 바꾼다. 앞의 `v`는 떼고 읽는다.
+pub fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.strip_prefix('v').unwrap_or(text).split('.');
+    let mut number = || {
+        parts
+            .next()
+            .filter(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|part| part.parse().ok())
+    };
+    let version = (number()?, number()?, number()?);
+    parts.next().is_none().then_some(version)
+}
+
+/// 릴리스에 올라온 파일 이름에 쓰는 이 컴퓨터의 타깃. 릴리스를 만들지 않는 플랫폼이면 `None`이다.
+pub fn target() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
+        _ => None,
+    }
+}
+
+pub fn update(cwd: &Path, version: Option<&str>, dry_run: bool) -> Result<UpdateReport, LoreError> {
+    let target = target().ok_or_else(|| {
+        failed(format!(
+            "이 플랫폼({} {})용 릴리스가 없습니다.",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ))
+    })?;
+    // 심볼릭 링크로 실행했으면 링크가 아니라 가리키는 파일을 바꾼다.
+    let lore = std::env::current_exe()
+        .and_then(|path| path.canonicalize())
+        .map_err(|error| failed(format!("실행 중인 lore의 경로를 찾지 못했습니다: {error}")))?;
+    let bin_dir = lore
+        .parent()
+        .ok_or_else(|| failed("실행 중인 lore의 폴더를 찾지 못했습니다."))?;
+    // 표식이 깨진 프로젝트면 내려받기 전에 멈춘다.
+    let installed = install::installed_parts(cwd)?;
+
+    let release = find_release(version)?;
+    let to = release
+        .tag_name
+        .strip_prefix('v')
+        .unwrap_or(&release.tag_name)
+        .to_string();
+    let latest = parse_version(&to).ok_or_else(|| {
+        failed(format!(
+            "릴리스 태그 '{}'를 읽지 못했습니다.",
+            release.tag_name
+        ))
+    })?;
+    if version.is_none() && parse_version(CURRENT).is_some_and(|current| current > latest) {
+        return Err(failed(format!(
+            "지금 lore({CURRENT})가 최신 릴리스({to})보다 높습니다. 낮추려면 --version {to}을 주세요."
+        )));
+    }
+
+    // 이름을 바꾸는 것만으로 갈아 끼우려면 실행 파일과 같은 파일 시스템이어야 한다.
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".lore-update-");
+    let (stage, stage_parent) = if dry_run {
+        (builder.tempdir(), std::env::temp_dir())
+    } else {
+        (builder.tempdir_in(bin_dir), bin_dir.to_path_buf())
+    };
+    let stage = stage.map_err(|error| io_error(&stage_parent, error))?;
+
+    let suffix = format!("-{target}.tar.gz");
+    let mut staged = Vec::new();
+    let mut not_installed = Vec::new();
+    let mut new_lore = None;
+    for asset in &release.assets {
+        let Some(name) = asset.name.strip_suffix(&suffix) else {
+            continue;
+        };
+        // 이름을 경로에 이어 붙이므로 파일 이름 하나인지 본다.
+        if !is_executable_name(name) {
+            return Err(failed(format!("릴리스의 파일 이름 '{name}'이 이상합니다.")));
+        }
+        let path = if name == LORE {
+            lore.clone()
+        } else {
+            bin_dir.join(name)
+        };
+        if !path.is_file() {
+            not_installed.push(name.to_string());
+            continue;
+        }
+        let file = fetch(asset, name, stage.path())?;
+        let change = if read(&file)? == read(&path)? {
+            Change::Unchanged
+        } else {
+            Change::Updated
+        };
+        if name == LORE {
+            new_lore = Some(file.clone());
+        }
+        staged.push(Staged {
+            target: path,
+            file,
+            change,
+        });
+    }
+    let new_lore = new_lore.ok_or_else(|| {
+        failed(format!(
+            "{} 릴리스에 {LORE}{suffix}가 없습니다.",
+            release.tag_name
+        ))
+    })?;
+    check_version(&new_lore, &to)?;
+    not_installed.sort();
+    // lore를 마지막에 바꾼다.
+    staged.sort_by_key(|item| (item.target == lore, item.target.clone()));
+
+    // 실행 파일을 바꾸기 전에 프로젝트를 맞출 수 있는지 새 lore로 먼저 확인한다.
+    let mut project = installed
+        .as_ref()
+        .map(|(root, parts)| run_install(&new_lore, root, *parts, true))
+        .transpose()?;
+
+    if !dry_run {
+        for item in staged.iter().filter(|item| item.change == Change::Updated) {
+            std::fs::rename(&item.file, &item.target)
+                .map_err(|error| io_error(&item.target, error))?;
+        }
+        if let Some((root, parts)) = &installed {
+            project = Some(run_install(&lore, root, *parts, false)?);
+        }
+    }
+
+    Ok(UpdateReport {
+        dry_run,
+        from: CURRENT.to_string(),
+        to,
+        executables: staged
+            .into_iter()
+            .rev()
+            .map(|item| Executable {
+                path: item.target.display().to_string(),
+                change: item.change,
+            })
+            .collect(),
+        not_installed,
+        project,
+    })
+}
+
+fn is_executable_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, LoreError> {
+    std::fs::read(path).map_err(|error| io_error(path, error))
+}
+
+fn gh(args: &[&str]) -> Result<Vec<u8>, LoreError> {
+    let output = Command::new("gh").args(args).output().map_err(|error| {
+        failed(format!(
+            "gh를 실행하지 못했습니다: {error}. GitHub CLI를 설치하고 gh auth login을 실행하세요."
+        ))
+    })?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(failed(format!(
+            "gh: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )))
+    }
+}
+
+fn find_release(version: Option<&str>) -> Result<Release, LoreError> {
+    let endpoint = match version {
+        Some(version) => format!(
+            "repos/{RELEASE_REPO}/releases/tags/v{}",
+            version.strip_prefix('v').unwrap_or(version)
+        ),
+        // 초안과 시험판은 나오지 않는다.
+        None => format!("repos/{RELEASE_REPO}/releases/latest"),
+    };
+    let json = gh(&["api", &endpoint]).map_err(|error| match (version, error) {
+        (Some(version), LoreError::Update { message }) if message.contains("(HTTP 404)") => {
+            failed(format!("{version} 릴리스가 없습니다."))
+        }
+        (_, error) => error,
+    })?;
+    serde_json::from_slice(&json)
+        .map_err(|error| failed(format!("릴리스 정보를 읽지 못했습니다: {error}")))
+}
+
+/// 릴리스 파일을 내려받아 해시를 확인하고 푼다. 풀어 놓은 실행 파일의 경로를 돌려준다.
+fn fetch(asset: &Asset, name: &str, stage: &Path) -> Result<PathBuf, LoreError> {
+    let endpoint = format!("repos/{RELEASE_REPO}/releases/assets/{}", asset.id);
+    let bytes = gh(&["api", "-H", "Accept: application/octet-stream", &endpoint])?;
+    if let Some(expected) = asset
+        .digest
+        .as_deref()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        && sha256_hex(&bytes) != expected
+    {
+        return Err(failed(format!(
+            "내려받은 {}의 SHA-256이 릴리스와 다릅니다.",
+            asset.name
+        )));
+    }
+    let archive = stage.join(&asset.name);
+    std::fs::write(&archive, bytes).map_err(|error| io_error(&archive, error))?;
+    let output = Command::new("tar")
+        .arg("-xzf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(stage)
+        .arg(name)
+        .output()
+        .map_err(|error| failed(format!("tar를 실행하지 못했습니다: {error}")))?;
+    if !output.status.success() {
+        return Err(failed(format!(
+            "{}을 풀지 못했습니다: {}",
+            asset.name,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(stage.join(name))
+}
+
+/// 내려받은 lore가 이 컴퓨터에서 돌고 릴리스와 같은 버전인지 본다.
+fn check_version(lore: &Path, expected: &str) -> Result<(), LoreError> {
+    let json = run_lore(lore, &["--version"], None)?;
+    match json["version"].as_str() {
+        Some(version) if version == expected => Ok(()),
+        _ => Err(failed(format!(
+            "내려받은 lore의 버전이 {expected}가 아닙니다: {json}"
+        ))),
+    }
+}
+
+fn run_install(
+    lore: &Path,
+    root: &Path,
+    parts: Parts,
+    dry_run: bool,
+) -> Result<Project, LoreError> {
+    let mut args = vec!["install"];
+    if dry_run {
+        args.push("--dry-run");
+    }
+    if !parts.skills {
+        args.push("--no-skills");
+    }
+    if !parts.ci {
+        args.push("--no-ci");
+    }
+    let mut json = run_lore(lore, &args, Some(root))?;
+    let files = serde_json::from_value(json["files"].take())
+        .map_err(|error| failed(format!("새 lore의 install 결과를 읽지 못했습니다: {error}")))?;
+    Ok(Project {
+        root: root.display().to_string(),
+        files,
+    })
+}
+
+/// lore를 자식 프로세스로 실행하고 JSON 출력을 읽는다. `ok`가 참이 아니면 실패다.
+fn run_lore(lore: &Path, args: &[&str], cwd: Option<&Path>) -> Result<Value, LoreError> {
+    let shown = args.join(" ");
+    let mut command = Command::new(lore);
+    command.args(args);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    let output = command
+        .output()
+        .map_err(|error| failed(format!("새 lore를 실행하지 못했습니다: {error}")))?;
+    let json: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
+        failed(format!(
+            "새 lore의 {shown} 출력을 읽지 못했습니다: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    })?;
+    if json["ok"] == true {
+        Ok(json)
+    } else {
+        Err(failed(format!(
+            "새 lore의 {shown}이 실패했습니다: {}",
+            json["error"]
+        )))
+    }
+}
+
+/// 사람용 갱신 결과.
+pub fn render(report: &UpdateReport) -> String {
+    let mut text = if report.from == report.to {
+        format!("lore: {}", report.to)
+    } else {
+        format!("lore: {} → {}", report.from, report.to)
+    };
+    let line = |label: &str, path: &str| {
+        let pad = " ".repeat(6usize.saturating_sub(display_width(label)));
+        format!("\n  {label}{pad}  {path}")
+    };
+    for item in &report.executables {
+        text.push_str(&line(item.change.label(), &item.path));
+    }
+    for name in &report.not_installed {
+        text.push_str(&line("없음", name));
+    }
+    match &report.project {
+        None => {
+            text.push_str("\n\n현재 폴더의 프로젝트에는 lore가 설치되지 않아 맞추지 않았습니다.")
+        }
+        Some(project) => {
+            text.push_str(&format!("\n\n프로젝트: {}", project.root));
+            for file in &project.files {
+                let label = Change::from_name(&file.change)
+                    .map(Change::label)
+                    .unwrap_or(&file.change);
+                text.push_str(&line(label, &file.path));
+            }
+            if project
+                .files
+                .iter()
+                .any(|file| file.path == install::WORKFLOW_FILE && file.change == "kept")
+            {
+                text.push_str(&format!(
+                    "\n\n{}은 사람이 고친 파일이라 남겼습니다. LORE_VERSION을 {}(으)로 손으로 맞추세요.",
+                    install::WORKFLOW_FILE,
+                    report.to
+                ));
+            }
+        }
+    }
+    if report.dry_run {
+        text.push_str("\n\n--dry-run: 아무것도 바꾸지 않았습니다.");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 버전은_숫자로_견준다() {
+        assert_eq!(parse_version("v0.10.2"), Some((0, 10, 2)));
+        assert!(parse_version("0.10.0") > parse_version("0.9.9"));
+        for bad in ["", "v", "1.2", "1.2.3.4", "1.2.x", "1.2.+3", "1.2.3-rc1"] {
+            assert_eq!(parse_version(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn 경로가_될_수_있는_이름은_실행_파일로_보지_않는다() {
+        assert!(is_executable_name("lore-connector-git"));
+        for bad in ["", "../lore", "a/b", ".."] {
+            assert!(!is_executable_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn 사람이_고친_워크플로는_손으로_맞추라고_알린다() {
+        let report = UpdateReport {
+            dry_run: false,
+            from: "0.6.0".to_string(),
+            to: "0.7.0".to_string(),
+            executables: Vec::new(),
+            not_installed: vec!["lore-connector-git".to_string()],
+            project: Some(Project {
+                root: "/p".to_string(),
+                files: vec![ProjectFile {
+                    path: install::WORKFLOW_FILE.to_string(),
+                    change: "kept".to_string(),
+                }],
+            }),
+        };
+        let text = render(&report);
+        assert!(text.starts_with("lore: 0.6.0 → 0.7.0\n"), "{text}");
+        assert!(text.contains("없음    lore-connector-git"), "{text}");
+        assert!(
+            text.contains("남김    .github/workflows/lore.yml"),
+            "{text}"
+        );
+        assert!(text.contains("LORE_VERSION을 0.7.0(으)로"), "{text}");
+    }
+}
