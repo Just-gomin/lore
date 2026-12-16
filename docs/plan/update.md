@@ -77,5 +77,20 @@ lore update [--version <X.Y.Z>] [--dry-run]
 
 ## 릴리스 뒤에 할 일
 
-- [ ] 이 명령이 든 버전을 릴리스합니다. 0.6.0에는 `update`가 없으므로 그 버전까지는 손으로 한 번 더 올려야 합니다.
+- [x] 이 명령이 든 버전을 릴리스합니다. 0.6.0에는 `update`가 없으므로 그 버전까지는 손으로 한 번 더 올려야 합니다.
 - [ ] 그다음 릴리스에서 Mac과 블로그를 `lore update`로 맞추고 결과를 여기에 적습니다.
+
+### 0.7.0 확인 기록
+
+0.7.0을 릴리스(lore #64, `v0.7.0`)했습니다. 0.6.0 이후 들어간 것은 `lore update`(#63)와 문서(#61, #62)입니다. 릴리스에 바이너리 열두 개(코어, 커넥터 둘, 추출기 셋, 각 두 타깃)가 올라갔습니다.
+
+- **Mac의 실행 파일은 손으로 바꿨습니다.** `~/.local/bin/lore`가 `update`가 없는 0.5.0이었기 때문입니다. 릴리스의 `lore-aarch64-apple-darwin.tar.gz`를 받아 SHA-256이 릴리스에 적힌 값과 같은지 본 뒤 교체했고, `lore --version`이 0.7.0입니다. 그 폴더에 없던 커넥터와 추출기는 설치하지 않았습니다.
+- **블로그만 `lore update`로 맞췄습니다(블로그 #46).** 바뀐 파일은 `.github/workflows/lore.yml` 하나이고, `LORE_VERSION`(0.6.0 → 0.7.0)과 `lore-hash` 두 줄입니다. `--dry-run`이 낸 바뀔 파일과 같았고, 한 번 더 실행하면 바뀌는 파일이 없습니다. 블로그 PR의 CI에서 0.7.0으로 돈 `lore check`가 통과했습니다.
+
+블로그에서 실행한 `lore update`의 출력입니다. 경로만 `~`와 `<블로그>`로 줄였습니다. 실행 파일을 먼저 바꿨으므로 `from`과 `to`가 같고 `lore`는 `unchanged`입니다.
+
+```json
+{"ok":true,"dry_run":false,"from":"0.7.0","to":"0.7.0","executables":[{"path":"~/.local/bin/lore","change":"unchanged"}],"not_installed":["lore-connector-git","lore-connector-github","lore-extractor-image","lore-extractor-markdown","lore-extractor-xlsx"],"project":{"root":"<블로그>","files":[{"path":"lore.config.yaml","change":"unchanged"},{"path":"docs/specs/","change":"unchanged"},{"path":"docs/decisions/","change":"unchanged"},{"path":"docs/incidents/","change":"unchanged"},{"path":"docs/sources/","change":"unchanged"},{"path":"AGENTS.md","change":"unchanged"},{"path":"CLAUDE.md","change":"unchanged"},{"path":".claude/skills/lore-record/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-source/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-sync/SKILL.md","change":"unchanged"},{"path":".github/workflows/lore.yml","change":"updated"}]}}
+```
+
+두 번째 할 일은 남겨 둡니다. 설치된 실행 파일을 `lore update`로 바꾸는 것은 임시 폴더에서만 확인했고, 이 Mac의 `~/.local/bin`에서는 다음 릴리스 때 처음 확인합니다.
