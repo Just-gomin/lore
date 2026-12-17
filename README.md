@@ -2,7 +2,7 @@
 
 결정 기록을 코드 옆에 두고 조회하는 AI Native SDLC 도구입니다. 코드를 왜 이렇게 만들었는지를 레포의 `docs/`에 마크다운으로 남기고, `lore`가 그것을 디비로 컴파일해 에이전트와 사람이 조회합니다.
 
-아직 뼈대 단계입니다. 명령 이름만 등록되어 있고, 실행하면 `not_implemented` 오류를 냅니다.
+아래 명령은 모두 동작합니다. macOS(Apple Silicon)와 Linux(x86_64)용 실행 파일은 [릴리스](https://github.com/Just-gomin/lore/releases)에서 받습니다.
 
 ## 명령
 
