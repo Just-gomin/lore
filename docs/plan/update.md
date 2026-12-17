@@ -79,7 +79,7 @@ lore update [--version <X.Y.Z>] [--dry-run]
 ## 릴리스 뒤에 할 일
 
 - [x] 이 명령이 든 버전을 릴리스합니다. 0.6.0에는 `update`가 없으므로 그 버전까지는 손으로 한 번 더 올려야 합니다.
-- [ ] 그다음 릴리스에서 Mac과 블로그를 `lore update`로 맞추고 결과를 여기에 적습니다.
+- [x] 그다음 릴리스에서 Mac과 블로그를 `lore update`로 맞추고 결과를 여기에 적습니다.
 
 ### 0.7.0 확인 기록
 
@@ -95,3 +95,19 @@ lore update [--version <X.Y.Z>] [--dry-run]
 ```
 
 두 번째 할 일은 남겨 둡니다. 설치된 실행 파일을 `lore update`로 바꾸는 것은 임시 폴더에서만 확인했고, 이 Mac의 `~/.local/bin`에서는 다음 릴리스 때 처음 확인합니다.
+
+### 0.7.1 확인 기록
+
+0.7.1을 릴리스(lore #67, `v0.7.1`)했습니다. 0.7.0 이후 들어간 것은 안내문 변경(#66)과 문서(#65)입니다. 릴리스에 0.7.0과 같은 구성으로 바이너리 열두 개가 올라갔습니다.
+
+블로그 폴더에서 `lore update`를 한 번 실행해 Mac의 실행 파일과 블로그를 함께 맞췄습니다. 손으로 바꾼 것은 없습니다.
+
+- **Mac의 실행 파일을 `lore update`로 바꿨습니다.** `~/.local/bin/lore`의 `lore --version`이 실행 전 0.7.0, 실행 후 0.7.1입니다. 그 폴더에 없던 커넥터와 추출기는 설치되지 않았고 이름만 나왔습니다.
+- **블로그도 같은 실행으로 맞췄습니다(블로그 #47).** 바뀐 파일은 둘입니다. `.github/workflows/lore.yml`은 `LORE_VERSION`(0.7.0 → 0.7.1)과 `lore-hash` 두 줄이고, `AGENTS.md`는 0.7.1에서 안내문이 바뀌어 lore 구간이 바뀌었습니다. 블로그 PR의 CI에서 0.7.1로 돈 `lore check`가 통과했습니다.
+- 먼저 실행한 `--dry-run`은 실행 파일과 프로젝트를 바꾸지 않았고, 바뀔 것으로 낸 목록이 실제로 바뀐 것과 같았습니다. 한 번 더 실행하면 바뀌는 것이 없습니다.
+
+블로그에서 실행한 `lore update`의 출력입니다. 경로만 `~`와 `<블로그>`로 줄였습니다.
+
+```json
+{"ok":true,"dry_run":false,"from":"0.7.0","to":"0.7.1","executables":[{"path":"~/.local/bin/lore","change":"updated"}],"not_installed":["lore-connector-git","lore-connector-github","lore-extractor-image","lore-extractor-markdown","lore-extractor-xlsx"],"project":{"root":"<블로그>","files":[{"path":"lore.config.yaml","change":"unchanged"},{"path":"docs/specs/","change":"unchanged"},{"path":"docs/decisions/","change":"unchanged"},{"path":"docs/incidents/","change":"unchanged"},{"path":"docs/sources/","change":"unchanged"},{"path":"AGENTS.md","change":"updated"},{"path":"CLAUDE.md","change":"unchanged"},{"path":".claude/skills/lore-record/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-source/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-sync/SKILL.md","change":"unchanged"},{"path":".github/workflows/lore.yml","change":"updated"}]}}
+```
