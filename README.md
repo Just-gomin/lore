@@ -2,7 +2,53 @@
 
 결정 기록을 코드 옆에 두고 조회하는 AI Native SDLC 도구입니다. 코드를 왜 이렇게 만들었는지를 레포의 `docs/`에 마크다운으로 남기고, `lore`가 그것을 디비로 컴파일해 에이전트와 사람이 조회합니다.
 
-아래 명령은 모두 동작합니다. macOS(Apple Silicon)와 Linux(x86_64)용 실행 파일은 [릴리스](https://github.com/Just-gomin/lore/releases)에서 받습니다.
+## 설치
+
+### 릴리스에서 받기
+
+macOS(Apple Silicon)와 Linux(x86_64)용 실행 파일이 [릴리스](https://github.com/Just-gomin/lore/releases)에 있습니다. 최신 릴리스를 받아 `~/.local/bin`에 둡니다.
+
+macOS(Apple Silicon):
+
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/Just-gomin/lore/releases/latest/download/lore-aarch64-apple-darwin.tar.gz | tar -xzf - -C ~/.local/bin
+```
+
+Linux(x86_64):
+
+```sh
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/Just-gomin/lore/releases/latest/download/lore-x86_64-unknown-linux-gnu.tar.gz | tar -xzf - -C ~/.local/bin
+```
+
+버전이 나오면 설치된 것입니다.
+
+```sh
+lore --version
+```
+
+`lore`를 찾지 못하면 `~/.zshrc`나 `~/.bashrc`에 `export PATH="$HOME/.local/bin:$PATH"`를 더하고 터미널을 새로 엽니다.
+
+다른 폴더에 두어도 됩니다. `lore update`는 실행한 `lore`가 있는 자리의 파일을 바꾸므로, `sudo` 없이 쓸 수 있는 폴더여야 합니다.
+
+### 소스에서 빌드
+
+Rust가 있으면 `main`의 소스로 빌드해 설치할 수 있습니다. 실행 파일은 `~/.cargo/bin`에 놓입니다.
+
+```sh
+cargo install --locked --git https://github.com/Just-gomin/lore lore
+```
+
+### 설치한 뒤
+
+lore를 쓸 프로젝트(git 레포)에서 `lore install`을 실행합니다. 설정 파일과 문서 뼈대, 에이전트 안내문, 스킬, CI 워크플로가 생깁니다.
+
+```sh
+lore install
+```
+
+그 뒤 버전을 올릴 때는 다시 받지 않고 [`lore update`](#버전-올리기)를 씁니다.
 
 ## 명령
 
@@ -27,6 +73,8 @@
 lore impact services/payment/core/charge.ts --hop=2 --html impact.html
 lore why payment-retry --html why.html
 ```
+
+### 버전 올리기
 
 새 릴리스가 나오면 lore를 쓰는 프로젝트에서 `lore update`를 실행합니다. 설치된 실행 파일을 바꾸고, 새 lore로 `lore install`을 다시 실행해 워크플로의 버전까지 맞춥니다. 공개된 릴리스를 `curl`로 받으므로 GitHub 로그인은 필요 없습니다.
 
