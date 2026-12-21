@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use globset::GlobMatcher;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{CONFIG_FILE, Config, Sensitivity, is_repo_path};
+use crate::config::{CONFIG_FILE, Config, Sensitivity, is_repo_path, local_origin};
 use crate::error::{LoreError, Problem};
 use crate::git::{Change, ChangeKind};
 use crate::install::{self, AGENTS_BODY, AGENTS_FILE, TOOL_FILES, TOOL_POINTER};
@@ -55,7 +55,8 @@ pub struct Check {
     /// 건너뛴 이유.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
-    /// 확인하지 못하고 넘어간 항목의 수. 신선도 검사에서는 목록에 없는 원본, 등급 검사에서는 `channel`이 없는 소스 노트다.
+    /// 확인하지 못하고 넘어간 항목의 수. 신선도 검사에서는 목록에 없는 원본과 이 기기에 없는 원문 폴더의 원문,
+    /// 등급 검사에서는 `channel`이 없는 소스 노트다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unchecked: Option<usize>,
     /// 판단이 드는 검사의 기록. 경고로 운영하는 동안 모아 차단 전환 여부를 정한다.
@@ -236,7 +237,7 @@ pub fn check(config: &Config, options: &Options) -> Result<CheckReport, LoreErro
             of("frontmatter"),
             "문제에 적힌 머리말 항목을 고치세요.",
         ),
-        freshness_check(config, &corpus, options.origins),
+        freshness_check(config, &corpus, options.origins, &files),
         sensitivity_check(config, &corpus),
         index_check(config, &corpus, sources_ok)?,
         guide_check(config)?,
@@ -429,7 +430,7 @@ fn spec_update_check(
 
 /// 새로 생긴 파일이 어떤 스펙의 `paths`, `tests`에 맞는지.
 ///
-/// 소스 폴더, 원문 폴더(`origins.dir`), 설정 파일, lore가 설치한 파일, 설정의 `check.ignore`에 맞는 파일은 보지 않는다.
+/// 소스 폴더, 설정 파일, lore가 설치한 파일, 설정의 `check.ignore`에 맞는 파일은 보지 않는다.
 fn unmapped_check(config: &Config, corpus: &source::Corpus, changes: Option<&[Change]>) -> Check {
     const ID: &str = "unmapped";
     const LABEL: &str = "매핑 누락";
@@ -487,8 +488,6 @@ pub(crate) struct Coverage<'a> {
     ignore: Vec<GlobMatcher>,
     installed: Vec<String>,
     docs: String,
-    /// 레포 안 원문 폴더. 소스 폴더 밖에 두어도 코드로 보지 않는다.
-    origins: Option<String>,
 }
 
 impl<'a> Coverage<'a> {
@@ -498,17 +497,12 @@ impl<'a> Coverage<'a> {
             ignore: compile(&config.ignore),
             installed: install::installed_files(),
             docs: format!("{}/", config.docs),
-            origins: config.origins.dir.as_ref().map(|dir| format!("{dir}/")),
         }
     }
 
-    /// 스펙이 맡아야 할 파일인지. 소스 폴더, 원문 폴더, 설정 파일, lore가 설치한 파일, `check.ignore`는 아닙니다.
+    /// 스펙이 맡아야 할 파일인지. 소스 폴더, 설정 파일, lore가 설치한 파일, `check.ignore`는 아닙니다.
     pub fn is_code(&self, path: &str) -> bool {
         !path.starts_with(&self.docs)
-            && !self
-                .origins
-                .as_ref()
-                .is_some_and(|origins| path.starts_with(origins))
             && path != CONFIG_FILE
             && !self.installed.iter().any(|file| file == path)
             && !self.ignore.iter().any(|glob| glob.is_match(path))
@@ -556,25 +550,6 @@ pub fn parse_origins(name: &str, text: &str, origins: &mut Origins) -> Result<()
     Ok(())
 }
 
-/// 소스 노트의 `origin`이 가리키는 레포 안 원문.
-enum RepoOrigin {
-    /// 설정의 원문 폴더(`origins.dir`) 아래다. 파일이 없으면 실패로 본다.
-    InDir,
-    /// 원문 폴더 밖이거나 원문 폴더 설정이 없는데, 그 경로에 파일이 있다.
-    Outside,
-}
-
-/// `origin`이 레포 안 원문을 가리키는지. 링크, `git:` 원본, 파일이 없는 원문 폴더 밖 경로는 아니다.
-fn repo_origin(config: &Config, origin: &str) -> Option<RepoOrigin> {
-    if config.origin_in_repo(origin) {
-        Some(RepoOrigin::InDir)
-    } else if is_repo_path(origin) && config.root.join(origin).is_file() {
-        Some(RepoOrigin::Outside)
-    } else {
-        None
-    }
-}
-
 fn source_notes(corpus: &source::Corpus) -> Vec<(&source::Document, &source::SourceNote)> {
     corpus
         .of_kind(source::Kind::Source)
@@ -585,19 +560,61 @@ fn source_notes(corpus: &source::Corpus) -> Vec<(&source::Document, &source::Sou
         .collect()
 }
 
-/// 소스 노트에 적힌 원본의 판이 최신 판과 같은지.
+/// 원문으로 둘 수 있는 확장자. `lore add source --attach`가 받는 것과 같다.
+const ORIGINAL_EXTENSIONS: [&str; 2] = ["md", "txt"];
+
+/// 소스 노트에 적힌 원본의 판이 최신 판과 같은지, 원문이 레포에 실리지 않았는지.
 ///
-/// 원본이 레포 안 원문이면 그 파일의 sha256을 직접 비교한다. 원문이 원문 폴더 밖에 있으면 해시가 같아도
-/// 실패다. 그 밖의 원본은 `--origins` 목록과 비교하고, 목록이 없거나 목록에 없는 원본은 확인하지 못한 건수로 센다.
-fn freshness_check(config: &Config, corpus: &source::Corpus, origins: Option<&Origins>) -> Check {
+/// `local:<파일 이름>` 원본은 이 기기의 원문 폴더(`origins.dir`)에 파일이 있으면 그 sha256을 직접 비교하고,
+/// 없으면(다른 기기, CI) 확인하지 못한 건수로 센다. `origin`이 레포 안 파일을 가리키거나, 소스 노트의
+/// 원문으로 보이는 파일(`<소스 노트 ID>.md`, `.txt`)이 레포에 있으면 실패다. 그 밖의 원본은 `--origins`
+/// 목록과 비교하고, 목록이 없거나 목록에 없는 원본은 확인하지 못한 건수로 센다.
+fn freshness_check(
+    config: &Config,
+    corpus: &source::Corpus,
+    origins: Option<&Origins>,
+    files: &[String],
+) -> Check {
     const ID: &str = "freshness";
     const LABEL: &str = "소스 노트 신선도";
     let notes = source_notes(corpus);
-    if origins.is_none()
-        && !notes
-            .iter()
-            .any(|(_, note)| repo_origin(config, &note.origin).is_some())
-    {
+    let in_repo = |origin: &str| is_repo_path(origin) && config.root.join(origin).is_file();
+    let mut problems = Vec::new();
+
+    // 레포에 실린 원문. 노트의 origin이 가리키는 파일은 아래에서 따로 알린다.
+    let pointed: BTreeSet<&str> = notes
+        .iter()
+        .map(|(_, note)| note.origin.as_str())
+        .filter(|origin| in_repo(origin))
+        .collect();
+    let documents: BTreeSet<&str> = corpus
+        .documents
+        .iter()
+        .map(|doc| doc.path.as_str())
+        .collect();
+    let ids: BTreeSet<&str> = notes.iter().map(|(doc, _)| doc.id.as_str()).collect();
+    for file in files {
+        let name = file.rsplit('/').next().unwrap_or_default();
+        let original_of = name
+            .rsplit_once('.')
+            .filter(|(id, extension)| ORIGINAL_EXTENSIONS.contains(extension) && ids.contains(id));
+        if let Some((id, _)) = original_of
+            && !documents.contains(file.as_str())
+            && !pointed.contains(file.as_str())
+        {
+            problems.push(Problem::new(
+                file,
+                None,
+                "original_in_repo",
+                format!("소스 노트 {id}의 원문으로 보이는 파일이 레포에 있습니다. 원문은 레포에 두지 않습니다."),
+            ));
+        }
+    }
+
+    let looks_local = notes
+        .iter()
+        .any(|(_, note)| local_origin(&note.origin).is_some() || in_repo(&note.origin));
+    if origins.is_none() && !looks_local && problems.is_empty() {
         return Check::skipped(
             ID,
             LABEL,
@@ -605,50 +622,63 @@ fn freshness_check(config: &Config, corpus: &source::Corpus, origins: Option<&Or
             "--origins로 원본의 최신 판 목록을 주지 않았습니다.",
         );
     }
-    let mut problems = Vec::new();
     let mut unchecked = 0;
     for (doc, note) in notes {
-        if let Some(place) = repo_origin(config, &note.origin) {
-            match std::fs::read(config.root.join(&note.origin)) {
-                Err(error) => problems.push(Problem::new(
-                    &doc.path,
-                    Some("origin"),
-                    "missing_origin",
-                    format!("레포 안 원문 '{}'을 읽지 못했습니다: {error}", note.origin),
-                )),
-                Ok(bytes) => {
-                    let latest = source::sha256_hex(&bytes);
-                    if latest != note.origin_version {
-                        problems.push(Problem::new(
-                            &doc.path,
-                            Some("origin_version"),
-                            "stale_source",
-                            format!(
-                                "레포 안 원문 '{}'의 sha256이 '{latest}'로 바뀌었습니다. 소스 노트는 '{}'에서 추출했습니다.",
-                                note.origin, note.origin_version
-                            ),
-                        ));
-                    }
-                }
-            }
-            if matches!(place, RepoOrigin::Outside) {
-                let message = match &config.origins.dir {
-                    Some(dir) => format!(
-                        "레포 안 원문 '{}'이 원문 폴더(origins.dir) '{dir}' 밖에 있습니다.",
-                        note.origin
-                    ),
-                    None => format!(
-                        "레포 안 원문 '{}'이 있는데 lore.config.yaml에 origins.dir이 없습니다.",
-                        note.origin
-                    ),
-                };
+        match local_origin(&note.origin) {
+            Some(Err(())) => {
                 problems.push(Problem::new(
                     &doc.path,
                     Some("origin"),
-                    "origin_outside_dir",
-                    message,
+                    "invalid_origin",
+                    format!(
+                        "origin '{}'의 local: 뒤에는 원문 폴더의 파일 이름 하나만 적습니다.",
+                        note.origin
+                    ),
                 ));
+                continue;
             }
+            Some(Ok(name)) => {
+                let Some(file) = config.local_file(name).filter(|file| file.is_file()) else {
+                    unchecked += 1;
+                    continue;
+                };
+                match std::fs::read(&file) {
+                    Err(error) => problems.push(Problem::new(
+                        &doc.path,
+                        Some("origin"),
+                        "missing_origin",
+                        format!("원문 '{}'을 읽지 못했습니다: {error}", file.display()),
+                    )),
+                    Ok(bytes) => {
+                        let latest = source::sha256_hex(&bytes);
+                        if latest != note.origin_version {
+                            problems.push(Problem::new(
+                                &doc.path,
+                                Some("origin_version"),
+                                "stale_source",
+                                format!(
+                                    "원문 '{}'의 sha256이 '{latest}'로 바뀌었습니다. 소스 노트는 '{}'에서 추출했습니다.",
+                                    file.display(),
+                                    note.origin_version
+                                ),
+                            ));
+                        }
+                    }
+                }
+                continue;
+            }
+            None => {}
+        }
+        if in_repo(&note.origin) {
+            problems.push(Problem::new(
+                &doc.path,
+                Some("origin"),
+                "origin_in_repo",
+                format!(
+                    "origin '{}'이 레포 안 파일을 가리킵니다. 원문은 레포에 두지 않습니다.",
+                    note.origin
+                ),
+            ));
             continue;
         }
         match origins.and_then(|origins| origins.get(&note.origin)) {
@@ -669,7 +699,7 @@ fn freshness_check(config: &Config, corpus: &source::Corpus, origins: Option<&Or
         ID,
         LABEL,
         problems,
-        "원본을 다시 정제해 lore add source로 소스 노트를 갱신하세요. 레포 안 원문이 바뀌었으면 그 파일을 --attach로 다시 넘기고, 없어졌으면 되돌리세요. 원문이 원문 폴더 밖에 있으면 origins.dir을 되돌리거나, 그 파일을 --attach로 다시 넘겨 지금의 원문 폴더에 두고 옛 파일을 지우세요.",
+        "원본을 다시 정제해 lore add source로 소스 노트를 갱신하세요. 원문 폴더의 원문이 바뀌었으면 그 파일을 --attach로 다시 넘기세요. 레포에 실린 원문은 --attach로 다시 넘기면 원문 폴더(origins.dir)로 옮기고 레포의 파일을 지웁니다. 노트가 가리키지 않는 원문 파일은 git rm으로 지우세요. 이미 푸시한 내용은 git 이력에 남습니다.",
     );
     check.unchecked = (unchecked > 0).then_some(unchecked);
     check
@@ -677,8 +707,8 @@ fn freshness_check(config: &Config, corpus: &source::Corpus, origins: Option<&Or
 
 /// 소스 노트에 남은 것이 지금 설정의 채널 등급과 맞는지.
 ///
-/// 노트의 `channel`로 설정을 다시 찾아, 원문을 레포에 둘 수 없게 된 채널의 원문과, 일반 등급이 아니게 된
-/// 채널의 본문을 찾는다. `channel`이 없는 예전 노트는 확인하지 못한 건수로 센다.
+/// 노트의 `channel`로 설정을 다시 찾아, 원문을 둘 수 없게 된 채널의 노트가 원문 폴더의 원문을 가리키는지와,
+/// 일반 등급이 아니게 된 채널의 본문을 찾는다. `channel`이 없는 예전 노트는 확인하지 못한 건수로 센다.
 fn sensitivity_check(config: &Config, corpus: &source::Corpus) -> Check {
     let mut problems = Vec::new();
     let mut unchecked = 0;
@@ -687,13 +717,13 @@ fn sensitivity_check(config: &Config, corpus: &source::Corpus) -> Check {
             unchecked += 1;
             continue;
         };
-        if repo_origin(config, &note.origin).is_some() && !config.keeps_originals(channel) {
+        if local_origin(&note.origin).is_some() && !config.keeps_originals(channel) {
             problems.push(Problem::new(
                 &doc.path,
                 Some("origin"),
                 "original_not_allowed",
                 format!(
-                    "채널 '{channel}'은 지금 설정에서 원문을 레포에 두지 않는데, 원문 '{}'이 레포에 있습니다.",
+                    "채널 '{channel}'은 지금 설정에서 원문을 두지 않는데, 노트가 원문 '{}'을 가리킵니다.",
                     note.origin
                 ),
             ));
@@ -717,7 +747,7 @@ fn sensitivity_check(config: &Config, corpus: &source::Corpus) -> Check {
         "sensitivity",
         "소스 노트 등급",
         problems,
-        "원본의 외부 링크를 origin으로 해서 --attach 없이 lore add source로 다시 넣으세요. 지금 등급대로 본문을 지우고, 레포에 둔 원문도 지웁니다. 제외 등급이 된 채널의 노트는 lore add source가 받지 않으므로 지울지 사람이 정합니다. 이미 푸시한 내용은 git 이력에 남습니다.",
+        "원본의 외부 링크를 origin으로 해서 --attach 없이 lore add source로 다시 넣으세요. 지금 등급대로 본문을 지우고, 이 기기의 원문 폴더에 둔 원문도 지웁니다. 다른 기기에 둔 원문은 그 기기에서 지웁니다. 제외 등급이 된 채널의 노트는 lore add source가 받지 않으므로 지울지 사람이 정합니다. 이미 푸시한 내용은 git 이력에 남습니다.",
     );
     check.unchecked = (unchecked > 0).then_some(unchecked);
     check

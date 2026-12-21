@@ -16,7 +16,7 @@ use crate::{Candidate, ConnectorError, candidates_json, error_json};
 pub struct Input {
     pub file: PathBuf,
     pub channel: String,
-    /// 원래 파일을 둔 곳의 링크. 원문을 레포에 두고 원래 파일을 따로 두지 않으면 없습니다.
+    /// 원래 파일을 둔 곳의 링크. 원문을 원문 폴더에 두고 원래 파일을 따로 두지 않으면 없습니다.
     pub origin: Option<String>,
     pub kind: String,
     pub title: Option<String>,

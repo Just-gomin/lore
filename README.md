@@ -74,13 +74,13 @@ lore impact services/payment/core/charge.ts --hop=2 --html impact.html
 lore why payment-retry --html why.html
 ```
 
-### 원본을 레포에 두기
+### 원문을 레포 밖에 두기
 
-결정의 근거가 된 자료는 정제해 소스 노트(`docs/sources/`)로 남깁니다. 설정에 원문 폴더를 적고 채널에 `originals: repo`를 켜면, 원본을 텍스트로 바꾼 원문(`.md`, `.txt`)도 레포에 함께 둡니다. 외부 링크의 권한이 없어도 레포만 보고 근거를 확인할 수 있습니다.
+결정의 근거가 된 자료는 정제해 소스 노트(`docs/sources/`)로 남깁니다. 레포에는 정제한 소스 노트만 두고, 정제하기 전 원문은 두지 않습니다. 설정에 레포 밖 원문 폴더를 적고 채널에 `originals: local`을 켜면, 원본을 텍스트로 바꾼 원문(`.md`, `.txt`)을 그 폴더에 모아 둡니다.
 
 ```yaml
 origins:
-  dir: docs/origins # 원문을 두는 레포 안 폴더. 없으면 레포에 두지 않습니다
+  dir: ~/lore-origins/shop # 원문을 두는 레포 밖 로컬 폴더. ~나 절대 경로. 프로젝트 홈 안이면 설정 오류
   fallback: https://drive.google.com/drive/folders/... # 사진, 엑셀 같은 원래 파일을 올리는 외부 폴더
   max_bytes: 1048576 # 원문 하나의 크기 상한. 기본 1MB
 
@@ -88,19 +88,20 @@ channels:
   - id: meeting
     tool: file
     sensitivity: normal
-    originals: repo
+    originals: local
 ```
 
 ```sh
 lore add source --from source.json --attach board.md
 ```
 
-- `lore`가 파일을 `docs/origins/<소스 노트 ID>.md`로 복사하고, 소스 노트의 `origin`에 그 경로를, `origin_version`에 그 텍스트의 sha256을 적습니다.
-- 레포에는 텍스트만 둡니다. 사진, 엑셀, 녹음, 영상, PDF 같은 원래 파일은 외부에 두고 입력의 `origin_file`, `origin_file_version`으로 가리킵니다. 사진과 엑셀의 텍스트는 `lore-source` 스킬이 추출기로 만듭니다.
-- `normal` 등급이면서 `originals: repo`를 켠 채널만 받습니다. `sensitive`, `excluded`, 등록하지 않은 채널의 `--attach`는 거부합니다.
-- `lore check`가 레포 안 원문의 해시를 소스 노트와 직접 비교합니다. `--origins` 목록이 없어도 됩니다. 원문이 `origins.dir` 밖에 있으면 해시가 같아도 실패합니다.
+- `lore`가 파일을 `~/lore-origins/shop/<소스 노트 ID>.md`로 복사하고, 소스 노트의 `origin`에 기기마다 다른 경로 대신 `local:<소스 노트 ID>.md`를, `origin_version`에 그 텍스트의 sha256을 적습니다.
+- 사진, 엑셀, 녹음, 영상, PDF 같은 원래 파일은 외부에 두고 입력의 `origin_file`, `origin_file_version`으로 가리킵니다. 사진과 엑셀의 텍스트는 `lore-source` 스킬이 추출기로 만듭니다.
+- `normal` 등급이면서 `originals: local`을 켠 채널만 받습니다. `sensitive`, `excluded`, 등록하지 않은 채널의 `--attach`는 거부합니다. 예전 값 `originals: repo`는 설정 오류입니다.
+- `lore check`는 원문이 그 기기에 있으면 해시를 소스 노트와 직접 비교하고, 없으면(다른 기기, CI) 실패가 아니라 확인하지 못한 건수로 셉니다. `origin`이 레포 안 파일을 가리키거나 원문 파일이 레포에 실려 있으면 실패합니다.
+- 0.8.0, 0.9.0에서 레포에 둔 원문은 그 파일을 `--attach`로 다시 넘기면 원문 폴더로 옮기고 레포의 파일을 지웁니다.
 - 링크로 등록해 둔 소스 노트에 원문을 붙이려면 입력의 `origin_file`에 그 링크를 넣고 `--attach`로 넘깁니다. 같은 노트를 갱신합니다.
-- 소스 노트 머리말에 `channel`을 적어 둡니다. 채널의 등급이나 `originals`를 나중에 바꿔 노트와 어긋나면 `lore check`가 실패로 알립니다. 원본의 외부 링크를 `origin`으로 해서 `--attach` 없이 다시 넣으면 본문과 레포의 원문을 지금 등급대로 정리합니다. 이미 푸시한 내용은 git 이력에 남습니다.
+- 소스 노트 머리말에 `channel`을 적어 둡니다. 채널의 등급이나 `originals`를 나중에 바꿔 노트와 어긋나면 `lore check`가 실패로 알립니다. 원본의 외부 링크를 `origin`으로 해서 `--attach` 없이 다시 넣으면 본문을 지금 등급대로 정리하고 이 기기의 원문도 지웁니다. 이미 푸시한 내용은 git 이력에 남습니다.
 
 ### 버전 올리기
 

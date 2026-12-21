@@ -101,10 +101,13 @@ pub struct Record {
     /// 결정이면 이 결정을 낳은 사고, 사고면 이 사고가 낳은 결정.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<String>,
-    /// 소스 노트가 가리키는 원본. 링크이거나 레포 안 원문의 경로다.
+    /// 소스 노트가 가리키는 원본. 링크이거나 원문 폴더의 원문(`local:<파일 이름>`)이다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
-    /// 소스 노트의 원문을 레포에 둘 때, 외부에 둔 원래 파일의 링크.
+    /// `origin`이 원문 폴더의 원문이고 그 파일이 이 기기에 있을 때, 그 파일의 경로.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_path: Option<String>,
+    /// 소스 노트의 원문을 원문 폴더에 둘 때, 외부에 둔 원래 파일의 링크.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,7 +147,11 @@ impl Record {
 pub fn why(config: &Config, cwd: &Path, input: &str, depth: Depth) -> Result<WhyReport, LoreError> {
     let (conn, rebuilt, id, kind) = query::open_target(config, cwd, input)?;
 
-    let reader = Reader { conn: &conn, depth };
+    let reader = Reader {
+        conn: &conn,
+        config,
+        depth,
+    };
     let mut mentions = Vec::new();
     let (features, records) = match kind.as_str() {
         "file" => {
@@ -192,6 +199,7 @@ pub fn why(config: &Config, cwd: &Path, input: &str, depth: Depth) -> Result<Why
 
 struct Reader<'a> {
     conn: &'a Connection,
+    config: &'a Config,
     depth: Depth,
 }
 
@@ -343,6 +351,7 @@ impl Reader<'_> {
         let (sources, links) = if self.depth == Depth::Source && kind != "source" {
             let notes = Reader {
                 conn: self.conn,
+                config: self.config,
                 depth: Depth::Doc,
             }
             .records(self.sources_of(id, "supports")?.iter())?;
@@ -366,11 +375,19 @@ impl Reader<'_> {
                 .flatten()
         };
         let (origin, origin_file) = (origin_field("origin"), origin_field("origin_file"));
+        let origin_path = origin
+            .as_deref()
+            .and_then(crate::config::local_origin)
+            .and_then(Result::ok)
+            .and_then(|name| self.config.local_file(name))
+            .filter(|file| file.is_file())
+            .map(|file| file.display().to_string());
 
         Ok(Record {
             id: id.to_string(),
             date: id_date(id),
             origin,
+            origin_path,
             origin_file,
             title,
             path,
@@ -514,6 +531,9 @@ fn render_sources(record: &Record) -> String {
         if let Some(origin) = &note.origin {
             text.push_str(&format!("\n    원본  {origin}"));
         }
+        if let Some(file) = &note.origin_path {
+            text.push_str(&format!("\n    원문 파일  {file}"));
+        }
         if let Some(file) = &note.origin_file {
             text.push_str(&format!("\n    원래 파일  {file}"));
         }
@@ -561,6 +581,9 @@ fn render_record(record: &Record) -> String {
     facts.push(("문서", record.path.clone()));
     if let Some(origin) = &record.origin {
         facts.push(("원본", origin.clone()));
+    }
+    if let Some(file) = &record.origin_path {
+        facts.push(("원문 파일", file.clone()));
     }
     if let Some(file) = &record.origin_file {
         facts.push(("원래 파일", file.clone()));

@@ -16,11 +16,11 @@ pub struct Candidate {
     /// `discussion`, `client-doc`, `evidence`, `reference`
     pub kind: String,
     pub channel: String,
-    /// 원본의 링크. 추출기가 링크 없이 읽은 파일의 후보에는 없습니다. 그 원문은 레포에 두고
+    /// 원본의 링크. 추출기가 링크 없이 읽은 파일의 후보에는 없습니다. 그 원문은 레포 밖 원문 폴더에 두고
     /// `lore add source --attach`가 `origin`을 정합니다.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub origin: String,
-    /// 원본의 판. 추출기 후보는 읽은 파일의 sha256이라, 원문을 레포에 둘 때는 `origin_file_version`이 됩니다.
+    /// 원본의 판. 추출기 후보는 읽은 파일의 sha256이라, 원문을 원문 폴더에 둘 때는 `origin_file_version`이 됩니다.
     pub origin_version: String,
     /// `YYYY-MM-DD`
     pub occurred_at: String,

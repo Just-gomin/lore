@@ -6,7 +6,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{enable_origins, json, lore_in, lore_with_input, repo, stdout};
+use common::{enable_origins, git, json, lore_in, lore_with_input, repo, set_origins_dir, stdout};
 use serde_json::{Value, json};
 
 fn input(channel: &str, origin_version: &str) -> String {
@@ -161,7 +161,9 @@ fn 잘못된_입력은_항목마다_문제를_낸다() {
 }
 
 const BOARD: &str = "# 화이트보드\n\n- 재시도 3회 → 5회\n";
-const ORIGIN: &str = "docs/origins/SRC-20261110-retry-count.md";
+/// 원문을 둔 노트의 `origin`. 기기마다 다른 경로 대신 원문 폴더 안의 파일 이름만 적는다.
+const ORIGIN: &str = "local:SRC-20261110-retry-count.md";
+const ORIGIN_NAME: &str = "SRC-20261110-retry-count.md";
 
 fn attach_input(channel: &str) -> Value {
     json!({
@@ -176,7 +178,7 @@ fn attach_input(channel: &str) -> Value {
     })
 }
 
-/// 원문 파일을 쓰고 `lore add source --attach`를 실행한다.
+/// 원문 파일을 쓰고 `lore add source --attach`를 실행한다. `file`은 프로젝트 홈 기준이거나 절대 경로다.
 fn attach(dir: &Path, input: &Value, file: &str, text: &[u8]) -> std::process::Output {
     std::fs::write(dir.join(file), text).unwrap();
     lore_with_input(
@@ -193,10 +195,15 @@ fn problem_code(output: &std::process::Output) -> Value {
     report["error"]["problems"][0]["code"].clone()
 }
 
+/// 원문 폴더 안 파일의 경로를 출력과 같은 꼴의 문자열로.
+fn shown(origins: &Path, name: &str) -> String {
+    origins.join(name).display().to_string()
+}
+
 #[test]
-fn 원문을_붙이면_레포_안_원문_폴더에_두고_origin이_그_파일을_가리킨다() {
+fn 원문을_붙이면_레포_밖_원문_폴더에_두고_origin은_local로_가리킨다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     let output = attach(
         dir.path(),
         &attach_input("github"),
@@ -208,10 +215,14 @@ fn 원문을_붙이면_레포_안_원문_폴더에_두고_origin이_그_파일�
         json(&output),
         json!({
             "ok": true, "id": "SRC-20261110-retry-count", "path": PATH,
-            "sensitivity": "normal", "change": "created", "attached": ORIGIN
+            "sensitivity": "normal", "change": "created",
+            "attached": shown(origins.path(), ORIGIN_NAME)
         })
     );
-    assert_eq!(read(dir.path(), ORIGIN), BOARD);
+    assert_eq!(
+        std::fs::read_to_string(origins.path().join(ORIGIN_NAME)).unwrap(),
+        BOARD
+    );
     assert_eq!(
         read(dir.path(), PATH),
         format!(
@@ -232,65 +243,102 @@ sensitivity: normal # normal | sensitive
 "
         )
     );
+    // 레포에는 소스 노트와 넘긴 파일 말고 아무것도 생기지 않는다.
+    let status = git(
+        dir.path(),
+        &["status", "--porcelain", "--untracked-files=all"],
+    );
+    assert_eq!(
+        status,
+        format!(" M lore.config.yaml\n?? board.md\n?? {PATH}\n"),
+        "레포에는 원문을 두지 않는다"
+    );
     assert!(lore_in(dir.path(), &["build"]).status.success());
+}
+
+#[test]
+fn 원문_폴더가_아직_없으면_만든다() {
+    let dir = repo("payment");
+    let base = tempfile::TempDir::new().unwrap();
+    let nested = base.path().join("lore-origins/payment");
+    set_origins_dir(dir.path(), &nested.display().to_string());
+    let output = attach(
+        dir.path(),
+        &attach_input("github"),
+        "board.md",
+        BOARD.as_bytes(),
+    );
+    assert_eq!(json(&output)["change"], "created");
+    assert!(nested.join(ORIGIN_NAME).is_file());
 }
 
 #[test]
 fn 같은_원문을_다시_붙이면_그대로_두고_원문이_바뀌면_둘_다_갱신한다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "origins");
+    let origins = enable_origins(dir.path());
     let input = attach_input("github");
+    let name = "SRC-20261110-retry-count.txt";
+    let kept = origins.path().join(name);
     let first = json(&attach(dir.path(), &input, "board.txt", BOARD.as_bytes()));
-    let origin = "origins/SRC-20261110-retry-count.txt";
-    assert_eq!(first["attached"], origin);
+    assert_eq!(first["attached"], shown(origins.path(), name));
+    assert!(read(dir.path(), PATH).contains(&format!("origin: local:{name}\n")));
 
     let same = json(&attach(dir.path(), &input, "board.txt", BOARD.as_bytes()));
     assert_eq!(same["change"], "unchanged");
 
-    // 레포의 원문이 지워졌으면 노트가 같아도 다시 둔다.
-    std::fs::remove_file(dir.path().join(origin)).unwrap();
+    // 원문 폴더의 원문이 지워졌으면 노트가 같아도 다시 둔다.
+    std::fs::remove_file(&kept).unwrap();
     let restored = json(&attach(dir.path(), &input, "board.txt", BOARD.as_bytes()));
     assert_eq!(restored["change"], "updated");
-    assert_eq!(read(dir.path(), origin), BOARD);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), BOARD);
 
-    // 레포에 둔 원문을 고쳐 그 파일을 그대로 다시 넘겨도 된다.
+    // 원문 폴더의 원문을 고쳐 그 파일을 그대로 다시 넘겨도 된다.
     let edited = format!("{BOARD}- 간격은 그대로\n");
-    let updated = json(&attach(dir.path(), &input, origin, edited.as_bytes()));
+    let kept_name = kept.display().to_string();
+    let updated = json(&attach(dir.path(), &input, &kept_name, edited.as_bytes()));
     assert_eq!(updated["change"], "updated");
     assert_eq!(updated["id"], "SRC-20261110-retry-count");
-    assert_eq!(read(dir.path(), origin), edited);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), edited);
     let hash = lore::source::sha256_hex(edited.as_bytes());
     assert!(read(dir.path(), PATH).contains(&format!("origin_version: {hash}\n")));
 
     // 원래 파일의 링크만 바뀌어도 노트를 갱신한다.
     let mut moved = input.clone();
     moved["origin_file"] = json!("https://drive.google.com/file/d/board-2");
-    let relinked = json(&attach(dir.path(), &moved, origin, edited.as_bytes()));
+    let relinked = json(&attach(dir.path(), &moved, &kept_name, edited.as_bytes()));
     assert_eq!(relinked["change"], "updated");
     assert!(
         read(dir.path(), PATH).contains("origin_file: https://drive.google.com/file/d/board-2\n")
     );
+
+    // 확장자를 바꿔 붙이면 같은 노트를 갱신하고 옛 원문을 지운다.
+    let report = json(&attach(dir.path(), &moved, "board.md", BOARD.as_bytes()));
+    assert_eq!(report["change"], "updated");
+    assert_eq!(report["removed"], kept_name);
+    assert!(!kept.exists());
+    assert!(origins.path().join(ORIGIN_NAME).is_file());
+    assert!(read(dir.path(), PATH).contains(&format!("origin: {ORIGIN}\n")));
 }
 
 #[test]
 fn 원래_파일이_따로_없으면_origin_file_없이_원문만_둔다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     let mut input = attach_input("github");
     let map = input.as_object_mut().unwrap();
     map.remove("origin_file");
     map.remove("origin_file_version");
     let report = json(&attach(dir.path(), &input, "memo.MD", BOARD.as_bytes()));
-    assert_eq!(report["attached"], ORIGIN);
+    assert_eq!(report["attached"], shown(origins.path(), ORIGIN_NAME));
     assert!(!read(dir.path(), PATH).contains("origin_file"));
 }
 
 #[test]
-fn 일반_등급이면서_originals_repo를_켠_채널만_원문을_받는다() {
-    // kakaotalk은 민감 등급에 originals: repo를 켰고, slack은 설정에 없다.
+fn 일반_등급이면서_originals_local을_켠_채널만_원문을_받는다() {
+    // kakaotalk은 민감 등급에 originals: local을 켰고, slack은 설정에 없다.
     for channel in ["kakaotalk", "slack"] {
         let dir = repo("payment");
-        enable_origins(dir.path(), "docs/origins");
+        let origins = enable_origins(dir.path());
         let output = attach(
             dir.path(),
             &attach_input(channel),
@@ -299,11 +347,11 @@ fn 일반_등급이면서_originals_repo를_켠_채널만_원문을_받는다() 
         );
         assert_eq!(problem_code(&output), "attach_not_allowed", "{channel}");
         assert!(!dir.path().join(PATH).exists());
-        assert!(!dir.path().join("docs/origins").exists());
+        assert!(!origins.path().join(ORIGIN_NAME).exists());
     }
 
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     let output = attach(
         dir.path(),
         &attach_input("hr"),
@@ -311,14 +359,14 @@ fn 일반_등급이면서_originals_repo를_켠_채널만_원문을_받는다() 
         BOARD.as_bytes(),
     );
     assert_eq!(json(&output)["error"]["code"], "excluded_channel");
-    assert!(!dir.path().join("docs/origins").exists());
+    assert!(!origins.path().join(ORIGIN_NAME).exists());
 
-    // 일반 등급이어도 originals: repo가 없으면 받지 않는다.
+    // 일반 등급이어도 originals: local이 없으면 받지 않는다.
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let _origins = enable_origins(dir.path());
     let config = dir.path().join("lore.config.yaml");
     let text = read(dir.path(), "lore.config.yaml");
-    std::fs::write(&config, text.replacen("    originals: repo\n", "", 1)).unwrap();
+    std::fs::write(&config, text.replacen("    originals: local\n", "", 1)).unwrap();
     let output = attach(
         dir.path(),
         &attach_input("github"),
@@ -348,7 +396,7 @@ fn 원문_폴더가_설정에_없으면_원문을_받지_않고_지금처럼_동
 #[test]
 fn 텍스트가_아니거나_상한을_넘는_원문은_거부한다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     let input = attach_input("github");
     for (file, text, code) in [
         ("board.png", BOARD.as_bytes(), "attach_unsupported"),
@@ -362,7 +410,7 @@ fn 텍스트가_아니거나_상한을_넘는_원문은_거부한다() {
         assert_eq!(json(&output)["error"]["problems"][0]["path"], file);
     }
     assert!(!dir.path().join(PATH).exists());
-    assert!(!dir.path().join("docs/origins").exists());
+    assert_eq!(std::fs::read_dir(origins.path()).unwrap().count(), 0);
     // 상한(200바이트)과 같은 크기는 받는다.
     let output = attach(dir.path(), &input, "edge.txt", "a".repeat(200).as_bytes());
     assert_eq!(json(&output)["change"], "created");
@@ -378,7 +426,7 @@ fn 텍스트가_아니거나_상한을_넘는_원문은_거부한다() {
 #[test]
 fn 원문을_붙일_때_origin을_넘기거나_붙이지_않고_origin_file을_넘기면_거부한다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let _origins = enable_origins(dir.path());
     let mut with_origin = attach_input("github");
     with_origin["origin"] = json!("https://example.com/threads/retry-count");
     let output = attach(dir.path(), &with_origin, "board.md", BOARD.as_bytes());
@@ -396,7 +444,7 @@ const LINK: &str = "https://example.com/threads/retry-count";
 #[test]
 fn 링크_노트에_원문을_붙이면_그_노트를_갱신하고_옛_링크는_origin_file이_된다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     add(dir.path(), &input("github", "v1"), "2026-11-11");
 
     // 슬러그와 날짜가 달라도 origin_file이 옛 링크면 처음의 ID와 파일을 쓴다.
@@ -408,8 +456,7 @@ fn 링크_노트에_원문을_붙이면_그_노트를_갱신하고_옛_링크는
     assert_eq!(report["change"], "updated");
     assert_eq!(report["id"], "SRC-20261110-retry-count");
     assert_eq!(report["path"], PATH);
-    assert_eq!(report["attached"], ORIGIN);
-    assert_eq!(read(dir.path(), ORIGIN), BOARD);
+    assert_eq!(report["attached"], shown(origins.path(), ORIGIN_NAME));
     let text = read(dir.path(), PATH);
     assert!(text.contains(&format!("origin: {ORIGIN}\n")), "{text}");
     assert!(text.contains(&format!("origin_file: {LINK}\n")), "{text}");
@@ -424,7 +471,7 @@ fn 링크_노트에_원문을_붙이면_그_노트를_갱신하고_옛_링크는
 #[test]
 fn 링크_노트와_아이디가_겹치면_옛_링크를_origin_file로_넣으라고_알린다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     add(dir.path(), &input("github", "v1"), "2026-11-11");
     let output = attach(
         dir.path(),
@@ -439,7 +486,7 @@ fn 링크_노트와_아이디가_겹치면_옛_링크를_origin_file로_넣으�
         hint.contains("origin_file") && hint.contains(LINK),
         "{hint}"
     );
-    assert!(!dir.path().join(ORIGIN).exists());
+    assert!(!origins.path().join(ORIGIN_NAME).exists());
 
     // --attach 없이 겹치면 안내가 없다.
     let mut other: Value = serde_json::from_str(&input("github", "v1")).unwrap();
@@ -452,11 +499,12 @@ fn 링크_노트와_아이디가_겹치면_옛_링크를_origin_file로_넣으�
 fn 원문을_두던_노트를_외부_링크로_다시_넣으면_링크_노트로_되돌리고_원문을_지운다() {
     for (channel, body_kept) in [("github", true), ("kakaotalk", false)] {
         let dir = repo("payment");
-        enable_origins(dir.path(), "docs/origins");
+        let origins = enable_origins(dir.path());
+        let kept = origins.path().join(ORIGIN_NAME);
         let mut attached = attach_input("github");
         attached["origin_file"] = json!(LINK);
         attach(dir.path(), &attached, "board.md", BOARD.as_bytes());
-        assert!(dir.path().join(ORIGIN).exists());
+        assert!(kept.exists());
 
         // 채널의 등급이 바뀐 것처럼 다른 채널로 넣는다. 슬러그가 달라도 같은 노트다.
         let mut back: Value = serde_json::from_str(&input(channel, "v2")).unwrap();
@@ -464,9 +512,9 @@ fn 원문을_두던_노트를_외부_링크로_다시_넣으면_링크_노트로
         let report = add(dir.path(), &back.to_string(), "2026-11-20");
         assert_eq!(report["change"], "updated", "{channel}");
         assert_eq!(report["id"], "SRC-20261110-retry-count");
-        assert_eq!(report["removed"], ORIGIN);
+        assert_eq!(report["removed"], kept.display().to_string());
         assert!(report.get("attached").is_none());
-        assert!(!dir.path().join(ORIGIN).exists());
+        assert!(!kept.exists());
         let text = read(dir.path(), PATH);
         assert!(
             text.contains(&format!(
@@ -486,9 +534,25 @@ fn 원문을_두던_노트를_외부_링크로_다시_넣으면_링크_노트로
 }
 
 #[test]
+fn 다른_기기에서_되돌리면_원문_파일이_없어도_노트를_되돌린다() {
+    let dir = repo("payment");
+    let origins = enable_origins(dir.path());
+    let mut attached = attach_input("github");
+    attached["origin_file"] = json!(LINK);
+    attach(dir.path(), &attached, "board.md", BOARD.as_bytes());
+    // 원문이 이 기기에 없는 것처럼 지운다.
+    std::fs::remove_file(origins.path().join(ORIGIN_NAME)).unwrap();
+
+    let report = add(dir.path(), &input("kakaotalk", "v2"), "2026-11-20");
+    assert_eq!(report["change"], "updated");
+    assert!(report.get("removed").is_none());
+    assert!(read(dir.path(), PATH).contains(&format!("origin: {LINK}\n")));
+}
+
+#[test]
 fn 되돌릴_때_lore가_둔_꼴이_아닌_파일은_지우지_않는다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
     let mut attached = attach_input("github");
     attached["origin_file"] = json!(LINK);
     attach(dir.path(), &attached, "board.md", BOARD.as_bytes());
@@ -500,7 +564,78 @@ fn 되돌릴_때_lore가_둔_꼴이_아닌_파일은_지우지_않는다() {
     assert_eq!(report["change"], "updated");
     assert!(report.get("removed").is_none());
     assert!(dir.path().join("README.md").exists());
-    assert!(dir.path().join(ORIGIN).exists());
+    assert!(origins.path().join(ORIGIN_NAME).exists());
+}
+
+/// 0.8.0, 0.9.0처럼 원문을 레포에 둔 노트와 그 원문을 커밋해 둔다.
+fn repo_original(dir: &Path) -> &'static str {
+    let repo_origin = "docs/origins/SRC-20261110-retry-count.md";
+    std::fs::create_dir_all(dir.join("docs/origins")).unwrap();
+    std::fs::write(dir.join(repo_origin), BOARD).unwrap();
+    let hash = lore::source::sha256_hex(BOARD.as_bytes());
+    std::fs::write(
+        dir.join(PATH),
+        format!(
+            "---
+id: SRC-20261110-retry-count
+title: 재시도 횟수 상향 요청
+kind: discussion # discussion | client-doc | evidence | reference
+channel: github
+origin: {repo_origin}
+origin_version: {hash}
+origin_file: {LINK}
+extracted_at: 2026-11-11
+sensitivity: normal # normal | sensitive
+---
+
+- 5회까지 늘려 달라고 요청
+"
+        ),
+    )
+    .unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "repo original"]);
+    repo_origin
+}
+
+#[test]
+fn 레포에_실린_원문을_다시_붙이면_원문_폴더로_옮기고_레포의_파일을_지운다() {
+    let dir = repo("payment");
+    let origins = enable_origins(dir.path());
+    let repo_origin = repo_original(dir.path());
+
+    let mut again = attach_input("github");
+    again["origin_file"] = json!(LINK);
+    let file = dir.path().join(repo_origin).display().to_string();
+    let output = lore_with_input(
+        dir.path(),
+        &["add", "source", "--attach", &file, "--date", "2026-11-20"],
+        &again.to_string(),
+    );
+    let report = json(&output);
+    assert_eq!(report["change"], "updated", "{report}");
+    assert_eq!(report["id"], "SRC-20261110-retry-count");
+    assert_eq!(report["removed"], repo_origin);
+    assert_eq!(report["attached"], shown(origins.path(), ORIGIN_NAME));
+    assert!(!dir.path().join(repo_origin).exists());
+    assert_eq!(
+        std::fs::read_to_string(origins.path().join(ORIGIN_NAME)).unwrap(),
+        BOARD
+    );
+    let text = read(dir.path(), PATH);
+    assert!(text.contains(&format!("origin: {ORIGIN}\n")), "{text}");
+    assert!(text.contains(&format!("origin_file: {LINK}\n")), "{text}");
+}
+
+#[test]
+fn 레포에_실린_원문을_외부_링크로_되돌리면_레포의_파일을_지운다() {
+    let dir = repo("payment");
+    let _origins = enable_origins(dir.path());
+    let repo_origin = repo_original(dir.path());
+    let report = add(dir.path(), &input("kakaotalk", "v2"), "2026-11-20");
+    assert_eq!(report["change"], "updated", "{report}");
+    assert_eq!(report["removed"], repo_origin);
+    assert!(!dir.path().join(repo_origin).exists());
 }
 
 #[test]
@@ -524,7 +659,8 @@ fn 채널을_머리말에_적고_채널이_없던_노트는_판이_같아도_채
 #[test]
 fn 원래_파일_없이_붙인_노트는_같은_아이디의_링크_입력으로_되돌리고_원문을_지운다() {
     let dir = repo("payment");
-    enable_origins(dir.path(), "docs/origins");
+    let origins = enable_origins(dir.path());
+    let kept = origins.path().join(ORIGIN_NAME);
     // md를 그대로 붙여 origin_file이 없는 노트다.
     let mut attached = attach_input("github");
     attached.as_object_mut().unwrap().remove("origin_file");
@@ -544,17 +680,17 @@ fn 원래_파일_없이_붙인_노트는_같은_아이디의_링크_입력으로
         .to_string()
     };
 
-    // 레포 경로를 origin으로 넣으면 등급만 바뀌고 원문은 남는다.
+    // local: 원본을 그대로 origin으로 넣으면 등급만 바뀌고 원문은 남는다.
     let report = add(dir.path(), &back("retry-count", ORIGIN), "2026-11-20");
     assert_eq!(report["change"], "updated");
     assert!(report.get("removed").is_none());
-    assert!(dir.path().join(ORIGIN).exists());
+    assert!(kept.exists());
 
     // 슬러그가 다르면 같은 노트로 보지 않는다.
     let other = add(dir.path(), &back("other-slug", fallback), "2026-11-20");
     assert_eq!(other["change"], "created");
     assert_eq!(other["id"], "SRC-20261110-other-slug");
-    assert!(dir.path().join(ORIGIN).exists());
+    assert!(kept.exists());
     std::fs::remove_file(dir.path().join(other["path"].as_str().unwrap())).unwrap();
 
     // 원래 슬러그와 발생일로 외부 링크를 넣으면 같은 노트를 링크 노트로 되돌린다.
@@ -562,8 +698,8 @@ fn 원래_파일_없이_붙인_노트는_같은_아이디의_링크_입력으로
     assert_eq!(report["change"], "updated", "{report}");
     assert_eq!(report["id"], "SRC-20261110-retry-count");
     assert_eq!(report["sensitivity"], "sensitive");
-    assert_eq!(report["removed"], ORIGIN);
-    assert!(!dir.path().join(ORIGIN).exists());
+    assert_eq!(report["removed"], kept.display().to_string());
+    assert!(!kept.exists());
     let text = read(dir.path(), PATH);
     assert!(text.contains(&format!("origin: {fallback}\n")), "{text}");
     assert!(!text.contains("5회까지"), "{text}");
