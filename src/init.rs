@@ -33,8 +33,8 @@ pub struct ChannelStatus {
     /// 수집 경로. 설정에 없으면 없다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
-    /// 원문을 레포에 두는 채널이면 `repo`. 일반 등급이면서 `originals: repo`일 때다.
-    /// `originals: repo`를 적었지만 일반 등급이 아니라 쓰이지 않으면 `ignored`다.
+    /// 원문을 레포 밖 원문 폴더에 두는 채널이면 `local`. 일반 등급이면서 `originals: local`일 때다.
+    /// `originals: local`을 적었지만 일반 등급이 아니라 쓰이지 않으면 `ignored`다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub originals: Option<&'static str>,
 }
@@ -42,9 +42,15 @@ pub struct ChannelStatus {
 /// 설정의 `origins`.
 #[derive(Debug, Serialize)]
 pub struct OriginsStatus {
-    /// 레포 안 원문 폴더. 프로젝트 홈 기준 경로다.
+    /// 레포 밖 원문 폴더. 설정에 적은 그대로다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dir: Option<String>,
+    /// `dir`의 `~`를 푼 이 기기의 경로.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<String>,
+    /// 이 기기에 원문 폴더가 있는지. `dir`이 있을 때만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exists: Option<bool>,
     /// 원래 파일을 두는 외부 폴더 위치.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
@@ -104,9 +110,9 @@ pub fn init(config: &Config, cwd: &Path, scope: Option<&str>) -> Result<InitRepo
             id: channel.id.clone(),
             sensitivity: channel.sensitivity.name(),
             tool: channel.tool.clone(),
-            originals: match (channel.originals_repo, channel.sensitivity) {
+            originals: match (channel.originals_local, channel.sensitivity) {
                 (false, _) => None,
-                (true, crate::config::Sensitivity::Normal) => Some("repo"),
+                (true, crate::config::Sensitivity::Normal) => Some("local"),
                 (true, _) => Some("ignored"),
             },
         })
@@ -114,6 +120,12 @@ pub fn init(config: &Config, cwd: &Path, scope: Option<&str>) -> Result<InitRepo
     let origins = (config.origins.dir.is_some() || config.origins.fallback.is_some()).then(|| {
         OriginsStatus {
             dir: config.origins.dir.clone(),
+            local: config
+                .origins
+                .local
+                .as_ref()
+                .map(|local| local.display().to_string()),
+            exists: config.origins.local.as_ref().map(|local| local.is_dir()),
             fallback: config.origins.fallback.clone(),
         }
     });
@@ -185,13 +197,21 @@ pub fn render(report: &InitReport) -> String {
         .collect();
     if !ignored.is_empty() {
         text.push_str(&format!(
-            "\n  originals: repo 무시됨(일반 등급이 아님): {}",
+            "\n  originals: local 무시됨(일반 등급이 아님): {}",
             ignored.join(", ")
         ));
     }
     if let Some(origins) = &report.origins {
         if let Some(dir) = &origins.dir {
-            text.push_str(&format!("\n  레포 안 원문 폴더: {dir}"));
+            text.push_str(&format!("\n  원문 폴더(레포 밖): {dir}"));
+            if let Some(local) = &origins.local
+                && local != dir
+            {
+                text.push_str(&format!(" ({local})"));
+            }
+            if origins.exists == Some(false) {
+                text.push_str(" — 이 기기에 아직 없음");
+            }
         }
         if let Some(fallback) = &origins.fallback {
             text.push_str(&format!("\n  외부 원본 폴더: {fallback}"));

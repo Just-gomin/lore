@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{enable_origins, json, lore_in, repo, stdout};
+use common::{enable_origins, json, lore_in, repo, set_origins_dir, stdout};
 
 #[test]
 fn 진행_상태와_스펙에_속한_코드_파일의_비율을_낸다() {
@@ -90,41 +90,77 @@ fn 사람용_출력은_다음_단계와_속하지_않은_파일을_보여_준다
 }
 
 #[test]
-fn 원본을_두는_곳과_원문을_레포에_두는_채널을_보여_준다() {
+fn 원본을_두는_곳과_원문을_두는_채널을_보여_준다() {
     let dir = repo("payment");
     let before = json(&lore_in(dir.path(), &["init"]));
     assert!(before.get("origins").is_none());
     assert!(before["channels"][0].get("originals").is_none());
 
-    enable_origins(dir.path(), "docs/origins");
+    let base = tempfile::TempDir::new().unwrap();
+    let origins = base.path().join("lore-origins/payment");
+    let shown = origins.display().to_string();
+    set_origins_dir(dir.path(), &shown);
     let report = json(&lore_in(dir.path(), &["init"]));
     assert_eq!(
         report["origins"],
         serde_json::json!({
-            "dir": "docs/origins",
+            "dir": shown,
+            "local": shown,
+            "exists": false,
             "fallback": "https://drive.google.com/drive/folders/originals",
         })
     );
-    assert_eq!(report["channels"][0]["originals"], "repo");
-    // 민감 등급은 originals: repo를 켜도 레포에 두지 않고, 무시된다고 알린다.
+    assert_eq!(report["channels"][0]["originals"], "local");
+    // 민감 등급은 originals: local을 켜도 원문을 두지 않고, 무시된다고 알린다.
     assert_eq!(report["channels"][1]["id"], "kakaotalk");
     assert_eq!(report["channels"][1]["originals"], "ignored");
     assert_eq!(report["channels"][2]["id"], "hr");
     assert!(report["channels"][2].get("originals").is_none());
-    // 원문 폴더는 소스 폴더 안이라 코드 파일 수는 그대로다.
     assert_eq!(report["coverage"]["files"], before["coverage"]["files"]);
 
     let text = stdout(&lore_in(dir.path(), &["init", "--for-human"]));
     assert!(
-        text.contains("\n  레포 안 원문 폴더: docs/origins"),
+        text.contains(&format!(
+            "\n  원문 폴더(레포 밖): {shown} — 이 기기에 아직 없음"
+        )),
         "{text}"
     );
     assert!(
-        text.contains("\n  originals: repo 무시됨(일반 등급이 아님): kakaotalk\n"),
+        text.contains("\n  originals: local 무시됨(일반 등급이 아님): kakaotalk\n"),
         "{text}"
     );
     assert!(
         text.contains("\n  외부 원본 폴더: https://drive.google.com/drive/folders/originals"),
         "{text}"
+    );
+
+    std::fs::create_dir_all(&origins).unwrap();
+    let report = json(&lore_in(dir.path(), &["init"]));
+    assert_eq!(report["origins"]["exists"], true);
+}
+
+#[test]
+fn 원문_폴더가_프로젝트_홈_안이거나_옛_originals_repo면_설정_오류다() {
+    let dir = repo("payment");
+    set_origins_dir(
+        dir.path(),
+        &dir.path().join("docs/origins").display().to_string(),
+    );
+    let report = json(&lore_in(dir.path(), &["init"]));
+    assert_eq!(report["error"]["code"], "invalid_config", "{report}");
+
+    let dir = repo("payment");
+    let _origins = enable_origins(dir.path());
+    let config = dir.path().join("lore.config.yaml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, text.replace("originals: local", "originals: repo")).unwrap();
+    let report = json(&lore_in(dir.path(), &["init"]));
+    assert_eq!(report["error"]["code"], "invalid_config", "{report}");
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("originals: local"),
+        "{report}"
     );
 }

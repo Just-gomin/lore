@@ -1,15 +1,16 @@
 //! `lore add source`: 입력 JSON 한 건을 받아 민감도 등급을 적용하고 소스 노트를 만들거나 갱신한다.
 //!
 //! 정제는 lore 밖에서 끝난다. 여기서는 형식을 검사하고 등급 규칙대로 남길 것을 고른다.
-//! `--attach`로 받은 텍스트 원문은 레포 안 원문 폴더에 복사하고, 소스 노트의 `origin`이 그 파일을 가리킨다.
+//! `--attach`로 받은 텍스트 원문은 레포 밖 원문 폴더(`origins.dir`)에 복사하고, 소스 노트의 `origin`은
+//! 기기마다 다른 경로 대신 `local:<소스 노트 ID>.<확장자>`로 그 파일을 가리킨다. 레포에는 원문을 두지 않는다.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::add::{scalar, today};
-use crate::config::{Config, Sensitivity, is_repo_path};
+use crate::config::{Config, LOCAL_PREFIX, Sensitivity, is_repo_path, local_origin};
 use crate::error::{LoreError, Problem};
 use crate::source::{self, Kind, Record, SourceNote, is_iso_date, is_slug};
 
@@ -25,7 +26,7 @@ const FIELDS: [&str; 10] = [
     "occurred_at",
     "body",
 ];
-/// 레포에 둘 수 있는 원문의 확장자. 텍스트만 받는다.
+/// 원문 폴더에 둘 수 있는 원문의 확장자. 텍스트만 받는다.
 const ATTACH_EXTENSIONS: [&str; 2] = ["md", "txt"];
 
 /// `--attach`로 받은 텍스트 파일.
@@ -45,7 +46,7 @@ pub struct SourceInput {
     pub slug: String,
     pub kind: String,
     pub channel: String,
-    /// `--attach`를 쓰면 비어 있다. lore가 레포 안 원문 경로와 그 sha256으로 채운다.
+    /// `--attach`를 쓰면 비어 있다. lore가 `local:<소스 노트 ID>.<확장자>`와 원문의 sha256으로 채운다.
     pub origin: String,
     pub origin_version: String,
     /// 외부에 둔 원래 파일의 링크와 sha256. `--attach`와 함께만 받는다.
@@ -82,10 +83,11 @@ pub struct AddSourceReport {
     pub path: String,
     pub sensitivity: Sensitivity,
     pub change: Change,
-    /// 레포에 둔 원문의 경로. `--attach`를 썼을 때만 있다.
+    /// 원문 폴더에 둔 원문의 이 기기 경로. `--attach`를 썼을 때만 있다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached: Option<String>,
-    /// 지운 레포 안 원문의 경로. 원문을 두던 노트를 외부 링크로 되돌렸을 때만 있다.
+    /// 지운 옛 원문. 원문을 두던 노트를 외부 링크로 되돌렸거나, 레포에 실린 원문을 원문 폴더로 옮겼을 때만 있다.
+    /// 레포 안 파일이면 프로젝트 홈 기준 경로, 원문 폴더의 파일이면 이 기기의 경로다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed: Option<String>,
 }
@@ -123,7 +125,7 @@ pub fn parse_input(name: &str, text: &str, attached: bool) -> Result<SourceInput
         &[
             (
                 "origin",
-                "--attach를 쓰면 origin은 lore가 레포 안 원문 경로로 정합니다. 외부에 둔 원래 파일의 링크는 origin_file에 넣으세요.",
+                "--attach를 쓰면 origin은 lore가 local:<소스 노트 ID>.<확장자>로 정합니다. 외부에 둔 원래 파일의 링크는 origin_file에 넣으세요.",
             ),
             (
                 "origin_version",
@@ -134,11 +136,11 @@ pub fn parse_input(name: &str, text: &str, attached: bool) -> Result<SourceInput
         &[
             (
                 "origin_file",
-                "origin_file은 --attach로 원문을 레포에 둘 때만 받습니다.",
+                "origin_file은 --attach로 원문을 원문 폴더에 둘 때만 받습니다.",
             ),
             (
                 "origin_file_version",
-                "origin_file_version은 --attach로 원문을 레포에 둘 때만 받습니다.",
+                "origin_file_version은 --attach로 원문을 원문 폴더에 둘 때만 받습니다.",
             ),
         ]
     };
@@ -237,11 +239,12 @@ fn check_values(
 
 /// 등급을 적용해 소스 노트를 만들거나 갱신한다. `date`는 `extracted_at`이며 없으면 오늘이다.
 ///
-/// `attachment`가 있으면 그 텍스트를 `<origins.dir>/<소스 노트 ID>.<확장자>`로 복사하고 `origin`으로 삼는다.
-/// 링크를 `origin`으로 두던 노트는 입력의 `origin_file`로 찾아 그 노트를 갱신한다.
+/// `attachment`가 있으면 그 텍스트를 `<origins.dir>/<소스 노트 ID>.<확장자>`로 복사하고, `origin`에
+/// `local:<소스 노트 ID>.<확장자>`를 적는다. 링크를 `origin`으로 두던 노트는 입력의 `origin_file`로 찾아
+/// 그 노트를 갱신한다. 같은 ID의 노트가 레포에 원문을 두던 노트면 원문을 원문 폴더로 옮기고 레포의 파일을 지운다.
 ///
 /// `attachment` 없이 넘긴 링크가 어떤 노트의 `origin_file`이면 그 노트를 링크 노트로 되돌리고,
-/// 그 노트가 두던 레포 안 원문을 지운다. 원문을 지우는 곳은 여기뿐이다.
+/// 그 노트가 두던 원문을 지운다. 원문을 지우는 곳은 여기뿐이다.
 pub fn add_source(
     config: &Config,
     input: &SourceInput,
@@ -270,14 +273,25 @@ pub fn add_source(
                 _ => None,
             })
     };
+    // 같은 ID의 노트가 lore가 둔 꼴의 원문(레포 안 파일이나 원문 폴더의 파일)을 가리키면 그 노트다.
+    let same_id_with_original = || {
+        let doc = corpus.get(&new_id)?;
+        match &doc.record {
+            Record::Source(note) if is_kept_original(&note.origin, &new_id) => Some((doc, note)),
+            _ => None,
+        }
+    };
     let existing = match &text {
         Some(text) => {
-            let path = text.path(&new_id);
-            find(&|note| note.origin == path).or_else(|| {
-                // 링크를 origin으로 두던 노트에 원문을 붙이는 경우다.
-                let link = input.origin_file.as_deref()?;
-                find(&|note| note.origin == link)
-            })
+            let origin = text.origin(&new_id);
+            find(&|note| note.origin == origin)
+                .or_else(|| {
+                    // 링크를 origin으로 두던 노트에 원문을 붙이는 경우다.
+                    let link = input.origin_file.as_deref()?;
+                    find(&|note| note.origin == link)
+                })
+                // 레포에 실린 원문을 원문 폴더로 옮기거나, 확장자를 바꿔 다시 붙이는 경우다.
+                .or_else(same_id_with_original)
         }
         None => find(&|note| note.origin == input.origin)
             .or_else(|| {
@@ -287,16 +301,10 @@ pub fn add_source(
             .or_else(|| {
                 // 원래 파일 없이 md, txt를 그대로 붙인 노트는 origin_file이 없다.
                 // 같은 ID의 노트가 lore가 둔 원문을 가리키면 그 노트를 링크로 되돌린다.
-                if is_repo_path(&input.origin) {
+                if is_repo_path(&input.origin) || local_origin(&input.origin).is_some() {
                     return None;
                 }
-                let doc = corpus.get(&new_id)?;
-                match &doc.record {
-                    Record::Source(note) if is_kept_original(&note.origin, &new_id) => {
-                        Some((doc, note))
-                    }
-                    _ => None,
-                }
+                same_id_with_original()
             }),
     };
 
@@ -307,10 +315,14 @@ pub fn add_source(
             let path = format!("{}/{}/{id}.md", config.docs, Kind::Source.folder());
             if corpus.get(&id).is_some() || config.root.join(&path).exists() {
                 let hint = text.as_ref().and_then(|_| match &corpus.get(&id)?.record {
-                    Record::Source(note) if !is_repo_path(&note.origin) => Some(format!(
-                        "이 노트의 원문을 레포에 두려는 것이면 입력의 origin_file에 그 노트의 origin('{}')을 넣으세요.",
-                        note.origin
-                    )),
+                    Record::Source(note)
+                        if !is_repo_path(&note.origin) && local_origin(&note.origin).is_none() =>
+                    {
+                        Some(format!(
+                            "이 노트의 원문을 원문 폴더에 두려는 것이면 입력의 origin_file에 그 노트의 origin('{}')을 넣으세요.",
+                            note.origin
+                        ))
+                    }
                     _ => None,
                 });
                 return Err(LoreError::IdExists { id, path, hint });
@@ -319,24 +331,26 @@ pub fn add_source(
         }
     };
     let original = text.map(|text| Original {
-        path: text.path(&id),
+        origin: text.origin(&id),
+        file: text.dir.join(text.name(&id)),
         hash: source::sha256_hex(&text.bytes),
         bytes: text.bytes,
     });
     let (origin, origin_version) = match &original {
-        Some(original) => (original.path.as_str(), original.hash.as_str()),
+        Some(original) => (original.origin.as_str(), original.hash.as_str()),
         None => (input.origin.as_str(), input.origin_version.as_str()),
     };
-    let attached = original.as_ref().map(|original| original.path.clone());
-    // 외부 링크로 되돌린 노트가 두던 원문. lore가 둔 꼴(<노트 ID>.md, .txt)의 파일만 지운다.
+    let attached = original
+        .as_ref()
+        .map(|original| original.file.display().to_string());
+    // 노트가 두던 옛 원문. lore가 둔 꼴(<노트 ID>.md, .txt)이고 이 기기에 있는 파일만 지운다.
     let removed = existing
-        .filter(|(_, note)| original.is_none() && note.origin != origin)
-        .map(|(_, note)| note.origin.clone())
-        .filter(|old| is_kept_original(old, &id) && config.root.join(old).is_file());
+        .filter(|(_, note)| note.origin != origin)
+        .and_then(|(_, note)| kept_file(config, &note.origin, &id));
 
-    // 레포의 원문이 지워졌거나 손으로 바뀌었으면 노트가 같아도 원문을 다시 둔다.
+    // 원문 폴더의 원문이 지워졌거나 손으로 바뀌었으면 노트가 같아도 원문을 다시 둔다.
     let original_kept = original.as_ref().is_none_or(|original| {
-        std::fs::read(config.root.join(&original.path)).is_ok_and(|bytes| bytes == original.bytes)
+        std::fs::read(&original.file).is_ok_and(|bytes| bytes == original.bytes)
     });
     if let Some((_, note)) = existing
         && note.origin == origin
@@ -380,25 +394,28 @@ pub fn add_source(
         return Err(LoreError::InvalidSources { problems });
     }
 
-    let io_error = |path: &str, error: std::io::Error| LoreError::Io {
-        path: path.to_string(),
+    let io_error = |file: &Path, error: std::io::Error| LoreError::Io {
+        path: file
+            .strip_prefix(&config.root)
+            .unwrap_or(file)
+            .display()
+            .to_string(),
         message: error.to_string(),
     };
-    let write = |path: &str, bytes: &[u8]| -> Result<(), LoreError> {
-        let file = config.root.join(path);
+    let write = |file: &Path, bytes: &[u8]| -> Result<(), LoreError> {
         if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(|error| io_error(path, error))?;
+            std::fs::create_dir_all(dir).map_err(|error| io_error(file, error))?;
         }
-        std::fs::write(&file, bytes).map_err(|error| io_error(path, error))
+        std::fs::write(file, bytes).map_err(|error| io_error(file, error))
     };
     if let Some(original) = &original
         && !original_kept
     {
-        write(&original.path, &original.bytes)?;
+        write(&original.file, &original.bytes)?;
     }
-    write(&path, text.as_bytes())?;
-    if let Some(old) = &removed {
-        std::fs::remove_file(config.root.join(old)).map_err(|error| io_error(old, error))?;
+    write(&config.root.join(&path), text.as_bytes())?;
+    if let Some((_, file)) = &removed {
+        std::fs::remove_file(file).map_err(|error| io_error(file, error))?;
     }
 
     Ok(AddSourceReport {
@@ -411,43 +428,72 @@ pub fn add_source(
             Change::Created
         },
         attached,
-        removed,
+        removed: removed.map(|(shown, _)| shown),
     })
 }
 
-/// `origin`이 lore가 소스 노트 `id`의 원문을 둔 꼴(`<폴더>/<id>.md`, `.txt`)의 레포 경로인지.
+/// `origin`이 lore가 소스 노트 `id`의 원문을 둔 꼴인지. 원문 폴더의 `local:<id>.md`(`.txt`)이거나,
+/// 0.8.0, 0.9.0이 레포에 두던 `<폴더>/<id>.md`(`.txt`)다.
 fn is_kept_original(origin: &str, id: &str) -> bool {
-    is_repo_path(origin)
-        && ATTACH_EXTENSIONS
-            .iter()
-            .any(|extension| origin.rsplit('/').next() == Some(&format!("{id}.{extension}")))
+    let name = match local_origin(origin) {
+        Some(Ok(name)) => name,
+        Some(Err(())) => return false,
+        None if is_repo_path(origin) => origin.rsplit('/').next().unwrap_or_default(),
+        None => return false,
+    };
+    ATTACH_EXTENSIONS
+        .iter()
+        .any(|extension| name == format!("{id}.{extension}"))
+}
+
+/// lore가 둔 꼴의 옛 원문이 이 기기에 있으면, 알릴 이름과 그 파일.
+fn kept_file(config: &Config, origin: &str, id: &str) -> Option<(String, PathBuf)> {
+    if !is_kept_original(origin, id) {
+        return None;
+    }
+    let found = match local_origin(origin) {
+        Some(name) => {
+            let file = config.local_file(name.ok()?)?;
+            (file.display().to_string(), file)
+        }
+        None => (origin.to_string(), config.root.join(origin)),
+    };
+    found.1.is_file().then_some(found)
 }
 
 /// 검사를 마친 `--attach` 파일. 둘 경로는 소스 노트의 ID가 정해진 뒤에 정한다.
 struct AttachedText {
-    dir: String,
+    /// 이 기기의 원문 폴더.
+    dir: PathBuf,
     extension: String,
     bytes: Vec<u8>,
 }
 
 impl AttachedText {
-    /// 소스 노트 `id`의 원문을 둘 경로. 프로젝트 홈 기준이다.
-    fn path(&self, id: &str) -> String {
-        format!("{}/{id}.{}", self.dir, self.extension)
+    /// 소스 노트 `id`의 원문 파일 이름.
+    fn name(&self, id: &str) -> String {
+        format!("{id}.{}", self.extension)
+    }
+
+    /// 소스 노트 `id`의 `origin`. 기기마다 다른 경로 대신 파일 이름만 적는다.
+    fn origin(&self, id: &str) -> String {
+        format!("{LOCAL_PREFIX}{}", self.name(id))
     }
 }
 
-/// 레포에 둘 원문. 경로와 내용이다.
+/// 원문 폴더에 둘 원문.
 struct Original {
-    /// 프로젝트 홈 기준 경로.
-    path: String,
+    /// 소스 노트의 `origin`. `local:<id>.<확장자>`다.
+    origin: String,
+    /// 이 기기에서 쓸 파일.
+    file: PathBuf,
     bytes: Vec<u8>,
     hash: String,
 }
 
-/// `--attach` 파일을 레포에 둘 수 있는지 보고 읽는다.
+/// `--attach` 파일을 원문 폴더에 둘 수 있는지 보고 읽는다.
 ///
-/// 일반 등급이면서 `originals: repo`를 켠 채널의 md, txt 텍스트만, 상한 크기까지 받는다.
+/// 일반 등급이면서 `originals: local`을 켠 채널의 md, txt 텍스트만, 상한 크기까지 받는다.
 fn read_attachment(
     config: &Config,
     input: &SourceInput,
@@ -457,17 +503,17 @@ fn read_attachment(
     let reject = |code: &'static str, message: String| LoreError::InvalidInput {
         problems: vec![Problem::new(name, None, code, message)],
     };
-    let Some(dir) = &config.origins.dir else {
+    let Some(dir) = &config.origins.local else {
         return Err(reject(
             "origins_dir_missing",
-            "lore.config.yaml에 origins.dir이 없어 원문을 레포에 둘 수 없습니다. --attach 없이 원본 링크를 origin으로 넘기세요.".to_string(),
+            "lore.config.yaml에 origins.dir이 없어 원문을 둘 곳이 없습니다. 레포 밖 폴더(예: ~/lore-origins/<프로젝트>)를 적거나, --attach 없이 원본 링크를 origin으로 넘기세요.".to_string(),
         ));
     };
     if !config.keeps_originals(&input.channel) {
         return Err(reject(
             "attach_not_allowed",
             format!(
-                "채널 '{}'의 원문은 레포에 두지 않습니다. normal 등급이면서 originals: repo를 켠 채널만 --attach를 받습니다.",
+                "채널 '{}'의 원문은 두지 않습니다. normal 등급이면서 originals: local을 켠 채널만 --attach를 받습니다.",
                 input.channel
             ),
         ));
@@ -481,7 +527,7 @@ fn read_attachment(
         return Err(reject(
             "attach_unsupported",
             format!(
-                "레포에는 텍스트({})만 둡니다. 다른 형식은 추출기로 텍스트를 만들어 넘기고, 원래 파일은 외부에 두세요.",
+                "원문 폴더에는 텍스트({})만 둡니다. 다른 형식은 추출기로 텍스트를 만들어 넘기고, 원래 파일은 외부 폴더에 두세요.",
                 ATTACH_EXTENSIONS.join(", ")
             ),
         ));

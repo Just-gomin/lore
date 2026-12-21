@@ -443,26 +443,32 @@ fn 자세히_안내는_위로_올린_기록을_먼저_가리킨다() {
 #[test]
 fn 소스_노트의_원본과_원래_파일을_보여_준다() {
     let dir = repo("payment");
+    let origins = common::enable_origins(dir.path());
     let note = "docs/sources/SRC-20261103-retry-meeting.md";
     let file = dir.path().join(note);
     let text = std::fs::read_to_string(&file).unwrap().replace(
         "origin: https://drive.google.com/file/d/retry-meeting\n",
-        "origin: docs/origins/SRC-20261103-retry-meeting.md\norigin_file: https://drive.google.com/file/d/retry-meeting\n",
+        "origin: local:SRC-20261103-retry-meeting.md\norigin_file: https://drive.google.com/file/d/retry-meeting\n",
     );
     assert!(text.contains("origin_file:"));
     std::fs::write(&file, text).unwrap();
 
-    // 소스 노트를 직접 물으면 요약 깊이에서도 나온다.
+    // 소스 노트를 직접 물으면 요약 깊이에서도 나온다. 원문이 이 기기에 없으면 경로는 없다.
     let report = json(&lore_in(dir.path(), &["why", "SRC-20261103-retry-meeting"]));
     let record = &report["records"][0];
-    assert_eq!(
-        record["origin"],
-        "docs/origins/SRC-20261103-retry-meeting.md"
-    );
+    assert_eq!(record["origin"], "local:SRC-20261103-retry-meeting.md");
+    assert!(record.get("origin_path").is_none(), "{record}");
     assert_eq!(
         record["origin_file"],
         "https://drive.google.com/file/d/retry-meeting"
     );
+
+    // 원문이 이 기기의 원문 폴더에 있으면 그 경로를 함께 낸다.
+    let kept = origins.path().join("SRC-20261103-retry-meeting.md");
+    std::fs::write(&kept, "# 회의\n").unwrap();
+    let kept = kept.display().to_string();
+    let report = json(&lore_in(dir.path(), &["why", "SRC-20261103-retry-meeting"]));
+    assert_eq!(report["records"][0]["origin_path"], kept);
 
     let human = stdout(&lore_in(
         dir.path(),
@@ -475,11 +481,12 @@ fn 소스_노트의_원본과_원래_파일을_보여_준다() {
         ],
     ));
     assert!(
-        human.contains(
+        human.contains(&format!(
             "  근거  SRC-20261103-retry-meeting  결제 재시도 방식 회의
-    원본  docs/origins/SRC-20261103-retry-meeting.md
+    원본  local:SRC-20261103-retry-meeting.md
+    원문 파일  {kept}
     원래 파일  https://drive.google.com/file/d/retry-meeting"
-        ),
+        )),
         "{human}"
     );
 }

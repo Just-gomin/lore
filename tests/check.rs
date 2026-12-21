@@ -852,9 +852,9 @@ fn check_scope_밖으로_이름을_바꾼_파일은_매핑_누락으로_보지_�
     assert_eq!(status_of(&report, "spec_update"), "warn");
 }
 
-/// 원문을 레포에 둔 소스 노트 하나를 만든다. 원문은 `docs/origins/SRC-20261110-board.md`다.
-fn attach_board(dir: &Path) {
-    enable_origins(dir, "docs/origins");
+/// 원문을 원문 폴더에 둔 소스 노트 하나를 만든다. 원문 폴더를 돌려준다. 원문은 그 안의 `BOARD_NAME`이다.
+fn attach_board(dir: &Path) -> tempfile::TempDir {
+    let origins = enable_origins(dir);
     std::fs::write(dir.join("board.md"), "# 화이트보드\n").unwrap();
     let input = serde_json::json!({
         "title": "화이트보드", "slug": "board", "kind": "discussion",
@@ -876,24 +876,25 @@ fn attach_board(dir: &Path) {
     assert!(output.status.success(), "{}", stdout(&output));
     std::fs::remove_file(dir.join("board.md")).unwrap();
     assert!(lore_in(dir, &["build"]).status.success());
+    origins
 }
 
 const BOARD_LINK: &str = "https://drive.google.com/file/d/board";
-const BOARD_ORIGIN: &str = "docs/origins/SRC-20261110-board.md";
+const BOARD_NAME: &str = "SRC-20261110-board.md";
 const BOARD_NOTE: &str = "docs/sources/SRC-20261110-board.md";
 
 #[test]
-fn 레포_안_원문은_목록_없이도_해시를_직접_비교한다() {
+fn 원문_폴더의_원문은_목록_없이도_해시를_직접_비교한다() {
     let dir = clean_repo();
-    attach_board(dir.path());
+    let _origins = attach_board(dir.path());
     let output = lore_in(dir.path(), &["check"]);
     assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
     let report = json(&output);
     assert_eq!(status_of(&report, "freshness"), "pass");
-    // 고정 예제의 두 노트는 원본이 레포 밖이라 목록 없이는 확인하지 못한다.
+    // 고정 예제의 두 노트는 원본이 외부 링크라 목록 없이는 확인하지 못한다.
     assert_eq!(check_of(&report, "freshness")["unchecked"], 2);
 
-    // 목록을 함께 주면 레포 밖 원본은 목록으로, 레포 안 원문은 파일로 본다.
+    // 목록을 함께 주면 외부 원본은 목록으로, 원문 폴더의 원문은 파일로 본다.
     let (code, report) = check_with_origins(dir.path(), &[THREAD, MEETING]);
     assert_eq!(code, Some(0));
     assert_eq!(status_of(&report, "freshness"), "pass");
@@ -901,10 +902,11 @@ fn 레포_안_원문은_목록_없이도_해시를_직접_비교한다() {
 }
 
 #[test]
-fn 레포_안_원문이_바뀌거나_없어지면_신선도_실패다() {
+fn 원문이_바뀌면_신선도_실패이고_이_기기에_없으면_확인하지_못한_건수다() {
     let dir = clean_repo();
-    attach_board(dir.path());
-    std::fs::write(dir.path().join(BOARD_ORIGIN), "# 화이트보드\n\n고침\n").unwrap();
+    let origins = attach_board(dir.path());
+    let kept = origins.path().join(BOARD_NAME);
+    std::fs::write(&kept, "# 화이트보드\n\n고침\n").unwrap();
     let output = lore_in(dir.path(), &["check"]);
     assert_eq!(output.status.code(), Some(1));
     let report = json(&output);
@@ -915,83 +917,102 @@ fn 레포_안_원문이_바뀌거나_없어지면_신선도_실패다() {
     assert_eq!(problem["field"], "origin_version");
     assert!(check_of(&report, "freshness")["fix"].is_string());
 
-    std::fs::remove_file(dir.path().join(BOARD_ORIGIN)).unwrap();
-    let report = json(&lore_in(dir.path(), &["check"]));
-    assert_eq!(codes(&report, "freshness"), ["missing_origin"]);
-    assert_eq!(
-        check_of(&report, "freshness")["problems"][0]["field"],
-        "origin"
-    );
+    // 다른 기기나 CI처럼 원문이 없으면 실패가 아니다.
+    std::fs::remove_file(&kept).unwrap();
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let report = json(&output);
+    assert_eq!(status_of(&report, "freshness"), "pass");
+    assert_eq!(check_of(&report, "freshness")["unchecked"], 3);
 }
 
 #[test]
-fn 원문_폴더_설정도_파일도_없으면_레포_경로인_origin은_확인하지_못한_것으로_본다() {
+fn 원문_폴더_설정이_없는_기기에서도_확인하지_못한_건수로_센다() {
     let dir = clean_repo();
-    attach_board(dir.path());
+    let _origins = attach_board(dir.path());
     let config = dir.path().join("lore.config.yaml");
     let text = std::fs::read_to_string(&config).unwrap();
     let (channels, _) = text.split_once("\norigins:").unwrap();
-    std::fs::write(&config, channels.replace("    originals: repo\n", "")).unwrap();
-    std::fs::remove_file(dir.path().join(BOARD_ORIGIN)).unwrap();
-    let report = json(&lore_in(dir.path(), &["check"]));
-    assert_eq!(status_of(&report, "freshness"), "skip");
+    std::fs::write(&config, channels).unwrap();
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let report = json(&output);
+    assert_eq!(status_of(&report, "freshness"), "pass");
+    assert_eq!(check_of(&report, "freshness")["unchecked"], 3);
 }
 
 #[test]
-fn 소스_폴더_밖의_원문_폴더는_매핑_누락에서_뺀다() {
-    let dir = feature_repo();
-    enable_origins(dir.path(), "origins");
+fn origin이_레포_안_파일을_가리키면_신선도_실패다() {
+    let dir = clean_repo();
+    let _origins = attach_board(dir.path());
+    let repo_origin = "docs/origins/SRC-20261110-board.md";
+    std::fs::create_dir_all(dir.path().join("docs/origins")).unwrap();
+    std::fs::write(dir.path().join(repo_origin), "# 화이트보드\n").unwrap();
+    edit(
+        dir.path(),
+        BOARD_NOTE,
+        &format!("origin: local:{BOARD_NAME}\n"),
+        &format!("origin: {repo_origin}\n"),
+    );
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    // 해시가 같아도 레포에 실린 원문은 실패다.
+    assert_eq!(codes(&report, "freshness"), ["origin_in_repo"]);
+    let problem = &check_of(&report, "freshness")["problems"][0];
+    assert_eq!(problem["path"], BOARD_NOTE);
+    assert_eq!(problem["field"], "origin");
+
+    // local: 뒤에 경로를 적으면 그것도 실패다.
+    edit(
+        dir.path(),
+        BOARD_NOTE,
+        &format!("origin: {repo_origin}\n"),
+        "origin: local:../SRC-20261110-board.md\n",
+    );
+    let report = json(&lore_in(dir.path(), &["check"]));
+    assert_eq!(codes(&report, "freshness"), ["invalid_origin"]);
+}
+
+#[test]
+fn 레포에_실린_원문_파일은_노트가_가리키지_않아도_신선도_실패다() {
+    let dir = clean_repo();
+    let _origins = attach_board(dir.path());
     let write = |path: &str| {
         let file = dir.path().join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, "원문\n").unwrap();
     };
-    write("origins/SRC-20261110-board.md");
-    write("origins-old/board.md");
-    commit_all(dir.path(), "원문");
-    let (_, report) = check_against_main(dir.path(), None);
+    write("docs/origins/SRC-20261110-board.md");
+    write("raw/SRC-20261110-board.txt");
+    // 소스 노트 ID와 이름이 같지 않은 파일과 커밋하지 않은 파일은 보지 않는다.
+    write("raw/SRC-20261110-other.md");
+    commit_all(dir.path(), "레포에 실린 원문");
+    write("raw/SRC-20261110-board.md");
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
     assert_eq!(
-        findings(&report, "unmapped"),
-        [serde_json::json!({
-            "files": ["origins-old/board.md"],
-            "outcome": "warned",
-        })]
+        codes(&report, "freshness"),
+        ["original_in_repo", "original_in_repo"]
+    );
+    let paths: Vec<&str> = check_of(&report, "freshness")["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|problem| problem["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "docs/origins/SRC-20261110-board.md",
+            "raw/SRC-20261110-board.txt"
+        ]
     );
 }
 
 fn rewrite_config(dir: &Path, from: &str, to: &str) {
     edit(dir, "lore.config.yaml", from, to);
-}
-
-#[test]
-fn 원문이_원문_폴더_밖에_있으면_해시가_같아도_신선도_실패다() {
-    // 원문 폴더를 옮긴 설정과, 원문 폴더를 뺀 설정 모두 같다.
-    for (from, to) in [
-        ("  dir: docs/origins\n", "  dir: docs/raw\n"),
-        ("  dir: docs/origins\n", ""),
-    ] {
-        let dir = clean_repo();
-        attach_board(dir.path());
-        rewrite_config(dir.path(), from, to);
-        let output = lore_in(dir.path(), &["check"]);
-        assert_eq!(output.status.code(), Some(1), "{to:?}");
-        let report = json(&output);
-        assert_eq!(
-            codes(&report, "freshness"),
-            ["origin_outside_dir"],
-            "{to:?}"
-        );
-        let problem = &check_of(&report, "freshness")["problems"][0];
-        assert_eq!(problem["path"], BOARD_NOTE);
-        assert_eq!(problem["field"], "origin");
-
-        // 원문을 고치면 그것도 잡는다. 예전에는 원문 폴더를 빼거나 옮기면 통과했다.
-        std::fs::write(dir.path().join(BOARD_ORIGIN), "고침\n").unwrap();
-        let report = json(&lore_in(dir.path(), &["check"]));
-        let mut found = codes(&report, "freshness");
-        found.sort();
-        assert_eq!(found, ["origin_outside_dir", "stale_source"], "{to:?}");
-    }
 }
 
 #[test]
@@ -1002,7 +1023,7 @@ fn channel이_없는_소스_노트의_등급은_확인하지_못한_건수로_�
     assert_eq!(check_of(&report, "sensitivity")["unchecked"], 2);
     assert_eq!(check_of(&report, "sensitivity")["blocking"], true);
 
-    attach_board(dir.path());
+    let _origins = attach_board(dir.path());
     let output = lore_in(dir.path(), &["check"]);
     assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
     let report = json(&output);
@@ -1013,11 +1034,11 @@ fn channel이_없는_소스_노트의_등급은_확인하지_못한_건수로_�
 #[test]
 fn 원문을_둘_수_없게_된_채널의_원문은_등급_검사_실패다() {
     let dir = clean_repo();
-    attach_board(dir.path());
-    // github 채널에서 originals: repo만 뺀다. 등급은 normal 그대로다.
+    let _origins = attach_board(dir.path());
+    // github 채널에서 originals: local만 뺀다. 등급은 normal 그대로다.
     rewrite_config(
         dir.path(),
-        "    sensitivity: normal\n    originals: repo\n",
+        "    sensitivity: normal\n    originals: local\n",
         "    sensitivity: normal\n",
     );
     let output = lore_in(dir.path(), &["check"]);
@@ -1035,11 +1056,12 @@ fn 원문을_둘_수_없게_된_채널의_원문은_등급_검사_실패다() {
 #[test]
 fn 등급이_민감으로_바뀐_채널의_노트는_실패이고_링크로_다시_넣으면_통과한다() {
     let dir = clean_repo();
-    attach_board(dir.path());
+    let origins = attach_board(dir.path());
+    let kept = origins.path().join(BOARD_NAME);
     rewrite_config(
         dir.path(),
-        "    sensitivity: normal\n    originals: repo\n",
-        "    sensitivity: sensitive\n    originals: repo\n",
+        "    sensitivity: normal\n    originals: local\n",
+        "    sensitivity: sensitive\n    originals: local\n",
     );
     let report = json(&lore_in(dir.path(), &["check"]));
     let mut found = codes(&report, "sensitivity");
@@ -1054,8 +1076,8 @@ fn 등급이_민감으로_바뀐_채널의_노트는_실패이고_링크로_다�
     let output = lore_with_input(dir.path(), &["add", "source"], &input.to_string());
     let added = json(&output);
     assert_eq!(added["sensitivity"], "sensitive", "{added}");
-    assert_eq!(added["removed"], BOARD_ORIGIN);
-    assert!(!dir.path().join(BOARD_ORIGIN).exists());
+    assert_eq!(added["removed"], kept.display().to_string());
+    assert!(!kept.exists());
     assert!(lore_in(dir.path(), &["build"]).status.success());
 
     let output = lore_in(dir.path(), &["check"]);

@@ -5,17 +5,18 @@ project:
 
 # id는 lore add source 입력의 channel 값과 짝을 이룹니다.
 # sensitivity: normal | sensitive | excluded. 여기에 없는 채널은 sensitive로 다룹니다.
-# originals: repo를 적은 normal 채널만 원문(텍스트)을 레포에 둡니다. origins.dir이 있어야 합니다.
+# originals: local을 적은 normal 채널만 원문(텍스트)을 레포 밖 원문 폴더(origins.dir)에 둡니다.
 channels: []
 
-# 원본을 두는 곳. 항목이 없으면 원본은 레포에 두지 않고 링크로만 가리킵니다.
+# 원본을 두는 곳. 원문은 레포에 두지 않고, 레포에는 정제한 소스 노트만 둡니다.
 # origins:
-#   # 원본을 텍스트로 바꾼 원문(md, txt)을 두는 레포 안 폴더. lore add source --attach가 여기에 복사합니다.
-#   # docs/sources처럼 lore가 문서로 읽는 폴더 아래에는 둘 수 없습니다.
-#   dir: docs/origins
+#   # 원본을 텍스트로 바꾼 원문(md, txt)을 두는 레포 밖 로컬 폴더. ~나 절대 경로로 적습니다.
+#   # lore add source --attach가 여기에 복사하고, 소스 노트의 origin에는 local:<소스 노트 ID>.md로 적습니다.
+#   # 프로젝트 홈 안을 가리키면 설정 오류입니다.
+#   dir: ~/lore-origins/<프로젝트>
 #   # 사진, 엑셀, 녹음, 영상, PDF 같은 원래 파일을 올리는 외부 폴더
 #   fallback: https://drive.google.com/drive/folders/...
-#   # 레포에 둘 원문 하나의 크기 상한(바이트). 기본 1048576(1MB)
+#   # 원문 하나의 크기 상한(바이트). 기본 1048576(1MB)
 #   max_bytes: 1048576
 
 # 파일 가져오기에서 확장자마다 쓸 추출기. lore는 실행하지 않고 lore-source 스킬이 부릅니다.

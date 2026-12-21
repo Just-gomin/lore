@@ -145,7 +145,7 @@ pub enum Request {
     AddSource {
         /// 입력 JSON 파일. 없으면 표준 입력에서 읽는다.
         from: Option<String>,
-        /// 레포 안 원문 폴더에 둘 텍스트 파일(md, txt).
+        /// 레포 밖 원문 폴더(`origins.dir`)에 둘 텍스트 파일(md, txt).
         attach: Option<String>,
         date: Option<String>,
     },

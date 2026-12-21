@@ -111,20 +111,27 @@ pub fn json(output: &Output) -> serde_json::Value {
     serde_json::from_str(stdout(output).trim()).expect("표준 출력은 JSON이어야 한다")
 }
 
-/// 설정에 레포 안 원문 폴더를 더하고 `github` 채널의 원문을 레포에 두게 한다. 민감 채널에도 켜 두어
-/// 등급이 일반이 아니면 받지 않는지 볼 수 있게 한다.
-pub fn enable_origins(dir: &Path, origins_dir: &str) {
+/// 레포 밖 임시 폴더를 원문 폴더(`origins.dir`)로 설정하고 `github` 채널의 원문을 두게 한다. 민감 채널에도
+/// 켜 두어 등급이 일반이 아니면 받지 않는지 볼 수 있게 한다. 돌려준 폴더가 살아 있는 동안 쓴다.
+pub fn enable_origins(dir: &Path) -> TempDir {
+    let origins = TempDir::new().unwrap();
+    set_origins_dir(dir, &origins.path().display().to_string());
+    origins
+}
+
+/// `enable_origins`처럼 채널을 켜고 원문 폴더를 `origins_dir`로 적는다.
+pub fn set_origins_dir(dir: &Path, origins_dir: &str) {
     let file = dir.join("lore.config.yaml");
     let text = std::fs::read_to_string(&file).unwrap();
     let text = text.replace(
         "    sensitivity: normal\n",
-        "    sensitivity: normal\n    originals: repo\n",
+        "    sensitivity: normal\n    originals: local\n",
     );
     let text = text.replace(
         "    sensitivity: sensitive\n",
-        "    sensitivity: sensitive\n    originals: repo\n",
+        "    sensitivity: sensitive\n    originals: local\n",
     );
-    assert!(text.contains("originals: repo"));
+    assert!(text.contains("originals: local"));
     std::fs::write(
         file,
         format!(
