@@ -279,10 +279,25 @@ pub fn add_source(
                 find(&|note| note.origin == link)
             })
         }
-        None => find(&|note| note.origin == input.origin).or_else(|| {
-            // 원문을 두던 노트를 외부 링크로 되돌리는 경우다.
-            find(&|note| note.origin_file.as_deref() == Some(input.origin.as_str()))
-        }),
+        None => find(&|note| note.origin == input.origin)
+            .or_else(|| {
+                // 원문을 두던 노트를 외부 링크로 되돌리는 경우다.
+                find(&|note| note.origin_file.as_deref() == Some(input.origin.as_str()))
+            })
+            .or_else(|| {
+                // 원래 파일 없이 md, txt를 그대로 붙인 노트는 origin_file이 없다.
+                // 같은 ID의 노트가 lore가 둔 원문을 가리키면 그 노트를 링크로 되돌린다.
+                if is_repo_path(&input.origin) {
+                    return None;
+                }
+                let doc = corpus.get(&new_id)?;
+                match &doc.record {
+                    Record::Source(note) if is_kept_original(&note.origin, &new_id) => {
+                        Some((doc, note))
+                    }
+                    _ => None,
+                }
+            }),
     };
 
     let (id, path) = match existing {
@@ -317,13 +332,7 @@ pub fn add_source(
     let removed = existing
         .filter(|(_, note)| original.is_none() && note.origin != origin)
         .map(|(_, note)| note.origin.clone())
-        .filter(|old| {
-            is_repo_path(old)
-                && ATTACH_EXTENSIONS
-                    .iter()
-                    .any(|extension| old.rsplit('/').next() == Some(&format!("{id}.{extension}")))
-                && config.root.join(old).is_file()
-        });
+        .filter(|old| is_kept_original(old, &id) && config.root.join(old).is_file());
 
     // 레포의 원문이 지워졌거나 손으로 바뀌었으면 노트가 같아도 원문을 다시 둔다.
     let original_kept = original.as_ref().is_none_or(|original| {
@@ -404,6 +413,14 @@ pub fn add_source(
         attached,
         removed,
     })
+}
+
+/// `origin`이 lore가 소스 노트 `id`의 원문을 둔 꼴(`<폴더>/<id>.md`, `.txt`)의 레포 경로인지.
+fn is_kept_original(origin: &str, id: &str) -> bool {
+    is_repo_path(origin)
+        && ATTACH_EXTENSIONS
+            .iter()
+            .any(|extension| origin.rsplit('/').next() == Some(&format!("{id}.{extension}")))
 }
 
 /// 검사를 마친 `--attach` 파일. 둘 경로는 소스 노트의 ID가 정해진 뒤에 정한다.

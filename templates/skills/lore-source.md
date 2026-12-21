@@ -139,7 +139,7 @@ lore가 파일을 `<origins.dir>/<소스 노트 ID>.<확장자>`로 복사하고
 
 1. 채널이 `sensitive`가 됐으면 소스 노트의 본문과 레포의 원문을 읽지 않습니다. 머리말만 봅니다.
 2. 넘길 링크를 정합니다. 노트에 `origin_file`이 있으면 그 링크입니다. 없으면 레포의 원문 파일을 내용을 읽지 않고 설정의 `origins.fallback` 폴더에 올린 뒤 그 링크를 씁니다. `origins.fallback`이 없거나 올릴 도구가 없으면 사람에게 원본을 둘 곳의 링크를 묻습니다.
-3. 그 링크를 `origin`으로, 노트의 `title`, `kind`, `channel`, 발생일을 그대로 넣어 `--attach` 없이 `lore add source`를 실행합니다. `sensitive` 채널이면 `body`는 넣지 않습니다. `origin_version`은 `origin_file_version`이 있으면 그 값을, 없으면 올린 파일의 sha256이나 수정 시각을 넣습니다.
+3. 그 링크를 `origin`으로, 노트의 `title`, `kind`, `channel`을 그대로 넣어 `--attach` 없이 `lore add source`를 실행합니다. `slug`와 `occurred_at`도 노트의 원래 값을 그대로 넣습니다. 노트 ID가 `SRC-20261110-retry-board`면 `occurred_at`은 `2026-11-10`, `slug`는 `retry-board`입니다. `origin_file`이 없는 노트는 lore가 이 ID로 찾으므로, 하나라도 다르면 `id_exists`로 막히거나 다른 노트가 새로 생깁니다. `sensitive` 채널이면 `body`는 넣지 않습니다. `origin_version`은 `origin_file_version`이 있으면 그 값을, 없으면 올린 파일의 sha256이나 수정 시각을 넣습니다.
 4. 출력의 `removed`가 lore가 지운 원문의 경로입니다. `sensitivity`가 `sensitive`면 본문도 지워졌습니다. `lore build`를 다시 실행하고, 바뀐 소스 노트와 지워진 원문을 함께 커밋합니다.
 
 - 채널이 `excluded`가 됐으면 `lore add source`가 받지 않습니다. 소스 노트와 원문을 지울지는 사람이 정합니다.
