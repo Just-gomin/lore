@@ -26,6 +26,22 @@ pub struct Config {
     pub scope: Option<Vec<String>>,
     /// 파일 확장자마다 쓸 추출기. 코어는 형식만 검사하고 실행하지 않는다. 스킬이 읽는다.
     pub extractors: Vec<Extractor>,
+    /// 원본을 두는 곳. `dir`이 없으면 레포에 원문을 두지 않는다.
+    pub origins: OriginStore,
+}
+
+/// `origins.max_bytes`의 기본값. 1MB다.
+pub const DEFAULT_MAX_BYTES: u64 = 1024 * 1024;
+
+/// `origins` 항목. 원본을 텍스트로 바꾼 원문은 레포에, 원래 파일은 외부에 둔다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginStore {
+    /// 레포 안 원문 폴더. 프로젝트 홈 기준 경로다. 없으면 `--attach`를 받지 않는다.
+    pub dir: Option<String>,
+    /// 원래 파일(사진, 엑셀, 녹음 등)을 두는 외부 폴더 위치. 코어는 읽어서 보여 주기만 한다.
+    pub fallback: Option<String>,
+    /// 레포에 둘 원문 하나의 크기 상한(바이트).
+    pub max_bytes: u64,
 }
 
 /// `extractors`의 항목. 기획서 6장의 추출기 규약을 따르는 실행 파일이다.
@@ -51,6 +67,8 @@ pub struct Channel {
     pub sensitivity: Sensitivity,
     /// 수집 경로. 커넥터 실행 파일 이름, `agent`(에이전트 도구), `file`(파일 가져오기). 코어는 읽어서 보여 주기만 한다.
     pub tool: Option<String>,
+    /// `originals: repo`. 이 채널의 원문을 레포에 둘 수 있다. 일반 등급일 때만 쓰인다.
+    pub originals_repo: bool,
 }
 
 /// 출처별 민감도 등급. 기획서 2장의 세 등급이다.
@@ -89,6 +107,25 @@ impl Config {
             .find(|known| known.id == channel)
             .map_or(Sensitivity::Sensitive, |known| known.sensitivity)
     }
+
+    /// 채널의 원문을 레포에 둘 수 있는지. 일반 등급이면서 `originals: repo`를 켠 채널만이다.
+    pub fn keeps_originals(&self, channel: &str) -> bool {
+        self.channels.iter().any(|known| {
+            known.id == channel && known.sensitivity == Sensitivity::Normal && known.originals_repo
+        })
+    }
+
+    /// `origin`이 레포 안 원문 폴더의 파일을 가리키는지.
+    pub fn origin_in_repo(&self, origin: &str) -> bool {
+        self.origins.dir.as_deref().is_some_and(|dir| {
+            origin
+                .strip_prefix(dir)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|rest| {
+                    !rest.is_empty() && rest.split('/').all(|part| !part.is_empty() && part != "..")
+                })
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -103,6 +140,15 @@ struct RawConfig {
     analysis: Option<RawAnalysis>,
     #[serde(default)]
     extractors: Vec<RawExtractor>,
+    #[serde(default)]
+    origins: RawOrigins,
+}
+
+#[derive(Deserialize, Default)]
+struct RawOrigins {
+    dir: Option<String>,
+    fallback: Option<String>,
+    max_bytes: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +176,7 @@ struct RawChannel {
     id: String,
     sensitivity: Option<String>,
     tool: Option<String>,
+    originals: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -198,10 +245,21 @@ fn parse(root: &Path, text: &str) -> Result<Config, LoreError> {
                 ))
             })?,
         };
+        let originals_repo = match raw.originals.as_deref() {
+            None => false,
+            Some("repo") => true,
+            Some(other) => {
+                return Err(invalid(format!(
+                    "채널 '{}'의 originals '{other}'는 repo여야 합니다. 레포에 두지 않으려면 항목을 빼세요.",
+                    raw.id
+                )));
+            }
+        };
         channels.push(Channel {
             id: raw.id,
             sensitivity,
             tool: raw.tool,
+            originals_repo,
         });
     }
 
@@ -285,6 +343,8 @@ fn parse(root: &Path, text: &str) -> Result<Config, LoreError> {
         });
     }
 
+    let origins = parse_origins(raw.origins, &docs).map_err(invalid)?;
+
     Ok(Config {
         root: root.to_path_buf(),
         docs,
@@ -293,6 +353,50 @@ fn parse(root: &Path, text: &str) -> Result<Config, LoreError> {
         scope: raw.check.scope,
         analysis,
         extractors,
+        origins,
+    })
+}
+
+/// `origins`를 읽는다. `dir`은 프로젝트 홈 안의 상대 경로이고, lore가 문서로 읽는 종류 폴더 밖이어야 한다.
+fn parse_origins(raw: RawOrigins, docs: &str) -> Result<OriginStore, String> {
+    let dir = match raw.dir {
+        None => None,
+        Some(dir) => {
+            let dir = dir.trim_end_matches('/').to_string();
+            let inside = !dir.is_empty()
+                && !Path::new(&dir).is_absolute()
+                && !dir.starts_with('/')
+                && dir
+                    .split('/')
+                    .all(|part| !part.is_empty() && part != "." && part != "..");
+            if !inside {
+                return Err(format!(
+                    "origins.dir '{dir}'는 프로젝트 홈 안의 상대 경로여야 합니다."
+                ));
+            }
+            for kind in crate::source::Kind::ALL {
+                let folder = format!("{docs}/{}", kind.folder());
+                if dir == folder || dir.starts_with(&format!("{folder}/")) {
+                    return Err(format!(
+                        "origins.dir '{dir}'는 lore가 문서로 읽는 {folder} 아래에 둘 수 없습니다. 다른 폴더를 쓰세요(예: {docs}/origins)."
+                    ));
+                }
+            }
+            Some(dir)
+        }
+    };
+    let fallback = raw
+        .fallback
+        .map(|fallback| fallback.trim().to_string())
+        .filter(|fallback| !fallback.is_empty());
+    let max_bytes = raw.max_bytes.unwrap_or(DEFAULT_MAX_BYTES);
+    if max_bytes == 0 {
+        return Err("origins.max_bytes는 0보다 큰 정수여야 합니다.".to_string());
+    }
+    Ok(OriginStore {
+        dir,
+        fallback,
+        max_bytes,
     })
 }
 
@@ -409,6 +513,70 @@ mod tests {
     fn docs가_홈_밖을_가리키면_오류다() {
         let text = "version: 1\nproject:\n  docs: ../docs\n";
         assert!(matches!(config(text), Err(LoreError::InvalidConfig { .. })));
+    }
+
+    #[test]
+    fn 원문_폴더와_외부_폴더와_상한을_읽고_없으면_레포에_두지_않는다() {
+        let none = config("version: 1\n").unwrap();
+        assert_eq!(
+            none.origins,
+            OriginStore {
+                dir: None,
+                fallback: None,
+                max_bytes: DEFAULT_MAX_BYTES,
+            }
+        );
+        assert!(!none.origin_in_repo("docs/origins/SRC-20261110-a.md"));
+
+        let parsed = config(
+            "version: 1\norigins:\n  dir: docs/origins/\n  fallback: https://drive.google.com/drive/folders/x\n  max_bytes: 2048\nchannels:\n  - id: meeting\n    sensitivity: normal\n    originals: repo\n  - id: github\n    sensitivity: normal\n  - id: contracts\n    originals: repo\n",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.origins,
+            OriginStore {
+                dir: Some("docs/origins".to_string()),
+                fallback: Some("https://drive.google.com/drive/folders/x".to_string()),
+                max_bytes: 2048,
+            }
+        );
+        assert!(parsed.keeps_originals("meeting"));
+        assert!(!parsed.keeps_originals("github"));
+        assert!(
+            !parsed.keeps_originals("contracts"),
+            "민감 등급은 켜도 두지 않는다"
+        );
+        assert!(!parsed.keeps_originals("unknown"));
+        assert!(parsed.origin_in_repo("docs/origins/SRC-20261110-a.md"));
+        assert!(!parsed.origin_in_repo("docs/origins"));
+        assert!(!parsed.origin_in_repo("docs/origins/../secret.md"));
+        assert!(!parsed.origin_in_repo("https://example.com/docs/origins/a.md"));
+    }
+
+    #[test]
+    fn 원문_폴더가_레포_밖이거나_문서_폴더_아래면_오류다() {
+        for text in [
+            "version: 1\norigins:\n  dir: ../origins\n",
+            "version: 1\norigins:\n  dir: /tmp/origins\n",
+            "version: 1\norigins:\n  dir: ''\n",
+            "version: 1\norigins:\n  dir: docs/sources\n",
+            "version: 1\norigins:\n  dir: docs/sources/origins\n",
+            "version: 1\norigins:\n  dir: docs/decisions/x\n",
+            "version: 1\nproject:\n  docs: notes\norigins:\n  dir: notes/specs/raw\n",
+            "version: 1\norigins:\n  max_bytes: 0\n",
+            "version: 1\norigins:\n  max_bytes: big\n",
+            "version: 1\nchannels:\n  - id: a\n    originals: drive\n",
+        ] {
+            assert!(
+                matches!(config(text), Err(LoreError::InvalidConfig { .. })),
+                "{text}"
+            );
+        }
+        // 종류 폴더 밖이면 소스 폴더 안이어도 되고, 밖이어도 된다.
+        for dir in ["docs/origins", "origins", "docs/sources-raw"] {
+            let text = format!("version: 1\norigins:\n  dir: {dir}\n");
+            assert_eq!(config(&text).unwrap().origins.dir.as_deref(), Some(dir));
+        }
     }
 
     #[test]

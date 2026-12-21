@@ -13,7 +13,7 @@ description: 기존 프로젝트에 lore를 들일 때 2단계로, lore.config.y
 lore init
 ```
 
-`channels`의 `tool`과 `lore.config.yaml`의 `scope`를 읽습니다. `excluded` 채널은 읽지 않습니다. `sensitive` 채널은 내용을 읽지 않고 제목, 날짜, 링크만 다룹니다(`lore-source` 스킬과 같음).
+`channels`의 `tool`과 `originals`, `origins`(원본을 두는 곳), `lore.config.yaml`의 `scope`를 읽습니다. `excluded` 채널은 읽지 않습니다. `sensitive` 채널은 내용을 읽지 않고 제목, 날짜, 링크만 다룹니다(`lore-source` 스킬과 같음).
 
 ## 2. 후보 모으기
 
@@ -32,7 +32,7 @@ lore-connector-git --channel git --paths 'server/**' --exclude-pr-commits
 
 `agent` 채널은 연결된 도구로 `scope`에 적힌 범위를 읽습니다. 도구가 없으면 사람에게 알리고 건너뜁니다.
 
-`file` 채널은 사람에게 내보낸 파일을 달라고 합니다. `sensitive` 채널이면 파일을 열지 않고, 사람에게 결정에 관련된 대화의 제목, 날짜, 원본 링크만 달라고 합니다. 파일의 원본(내보내기 전의 대화방이나 녹음)은 레포에 두지 않고, 지정된 Drive 폴더에 올린 링크를 `origin`으로 씁니다.
+`file` 채널은 사람에게 내보낸 파일을 달라고 합니다. `sensitive` 채널이면 파일을 열지 않고, 사람에게 결정에 관련된 대화의 제목, 날짜, 원본 링크만 달라고 합니다. 채널의 `originals`가 `repo`이고 `origins.dir`이 있으면 텍스트 원문을 레포에 두고(`lore-source` 스킬 2절과 5절의 `--attach`), 아니면 원본을 레포에 두지 않고 `origins.fallback` 폴더에 올린 링크를 `origin`으로 씁니다. 사진, 엑셀, 녹음, 영상, PDF 같은 원래 파일은 어느 쪽이든 레포에 두지 않습니다.
 
 ## 3. 사람이 고르기
 
@@ -44,6 +44,12 @@ lore-connector-git --channel git --paths 'server/**' --exclude-pr-commits
 
 ```sh
 lore add source --from source.json
+```
+
+원문을 레포에 두는 채널의 `agent`, `file` 후보는 텍스트 원문을 `.md`나 `.txt` 파일로 만들어 함께 넘깁니다. 이때 입력에는 `origin`, `origin_version`을 넣지 않습니다.
+
+```sh
+lore add source --from source.json --attach original.md
 ```
 
 입력 JSON 파일은 레포에 커밋하지 않습니다.

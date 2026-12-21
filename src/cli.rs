@@ -145,6 +145,8 @@ pub enum Request {
     AddSource {
         /// 입력 JSON 파일. 없으면 표준 입력에서 읽는다.
         from: Option<String>,
+        /// 레포 안 원문 폴더에 둘 텍스트 파일(md, txt).
+        attach: Option<String>,
         date: Option<String>,
     },
 }
@@ -206,6 +208,7 @@ impl Request {
             Command::Add => match matches.subcommand() {
                 Some((SOURCE, sub)) => Request::AddSource {
                     from: sub.get_one::<String>(FROM).cloned(),
+                    attach: sub.get_one::<String>(ATTACH).cloned(),
                     date: sub.get_one::<String>(DATE).cloned(),
                 },
                 Some((name, sub)) => Request::Add(Box::new(new_record(name, sub))),
@@ -307,6 +310,7 @@ const CONFIDENCE: &str = "confidence";
 const DECISIONS: &str = "decisions";
 const SOURCE: &str = "source";
 const FROM: &str = "from";
+const ATTACH: &str = "attach";
 const DRY_RUN: &str = "dry-run";
 const ORIGINS: &str = "origins";
 const BASE: &str = "base";
@@ -479,6 +483,7 @@ fn with_arguments(command: Command, definition: clap::Command) -> clap::Command 
             clap::Command::new(SOURCE)
                 .about("소스 노트 추가")
                 .arg(Arg::new(FROM).long(FROM).value_name("JSON 파일"))
+                .arg(Arg::new(ATTACH).long(ATTACH).value_name("텍스트 파일"))
                 .arg(Arg::new(DATE).long(DATE).value_parser(parse_date)),
         ]),
         _ => definition,
@@ -852,19 +857,22 @@ mod tests {
     }
 
     #[test]
-    fn add_source는_입력_파일과_날짜를_받는다() {
+    fn add_source는_입력_파일과_원문과_날짜를_받는다() {
         assert_eq!(
             parse(&args(&[
                 "add",
                 "source",
                 "--from",
                 "in.json",
+                "--attach",
+                "board.md",
                 "--date",
                 "2026-11-04"
             ])),
             Ok(Invocation::Run {
                 request: Request::AddSource {
                     from: Some("in.json".to_string()),
+                    attach: Some("board.md".to_string()),
                     date: Some("2026-11-04".to_string()),
                 },
                 for_human: false
@@ -875,6 +883,7 @@ mod tests {
             Ok(Invocation::Run {
                 request: Request::AddSource {
                     from: None,
+                    attach: None,
                     date: None
                 },
                 for_human: false

@@ -18,6 +18,9 @@ pub struct InitReport {
     /// 범위에 스펙이 맡을 코드 파일이 하나도 없으면 `no_files`다. 아직 `git add`하지 않은 폴더일 수 있다.
     pub next: &'static str,
     pub channels: Vec<ChannelStatus>,
+    /// 원본을 두는 곳. 설정에 `origins.dir`도 `origins.fallback`도 없으면 없다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origins: Option<OriginsStatus>,
     pub sources: usize,
     pub specs: usize,
     pub coverage: CoverageReport,
@@ -30,6 +33,20 @@ pub struct ChannelStatus {
     /// 수집 경로. 설정에 없으면 없다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    /// 원문을 레포에 두는 채널이면 `repo`. 일반 등급이면서 `originals: repo`일 때다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub originals: Option<&'static str>,
+}
+
+/// 설정의 `origins`.
+#[derive(Debug, Serialize)]
+pub struct OriginsStatus {
+    /// 레포 안 원문 폴더. 프로젝트 홈 기준 경로다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// 원래 파일을 두는 외부 폴더 위치.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
 }
 
 /// 대상 범위의 코드 파일이 스펙에 얼마나 연결됐는지.
@@ -86,8 +103,15 @@ pub fn init(config: &Config, cwd: &Path, scope: Option<&str>) -> Result<InitRepo
             id: channel.id.clone(),
             sensitivity: channel.sensitivity.name(),
             tool: channel.tool.clone(),
+            originals: config.keeps_originals(&channel.id).then_some("repo"),
         })
         .collect();
+    let origins = (config.origins.dir.is_some() || config.origins.fallback.is_some()).then(|| {
+        OriginsStatus {
+            dir: config.origins.dir.clone(),
+            fallback: config.origins.fallback.clone(),
+        }
+    });
     let sources = corpus.of_kind(source::Kind::Source).count();
     let specs = corpus.of_kind(source::Kind::Spec).count();
     let next = if channels.is_empty() {
@@ -104,6 +128,7 @@ pub fn init(config: &Config, cwd: &Path, scope: Option<&str>) -> Result<InitRepo
     Ok(InitReport {
         next,
         channels,
+        origins,
         sources,
         specs,
         coverage: CoverageReport {
@@ -146,6 +171,14 @@ pub fn render(report: &InitReport) -> String {
     }
     for path in &coverage.unmapped {
         text.push_str(&format!("\n    {path}"));
+    }
+    if let Some(origins) = &report.origins {
+        if let Some(dir) = &origins.dir {
+            text.push_str(&format!("\n  레포 안 원문 폴더: {dir}"));
+        }
+        if let Some(fallback) = &origins.fallback {
+            text.push_str(&format!("\n  외부 원본 폴더: {fallback}"));
+        }
     }
     text
 }

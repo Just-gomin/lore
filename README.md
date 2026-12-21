@@ -74,6 +74,32 @@ lore impact services/payment/core/charge.ts --hop=2 --html impact.html
 lore why payment-retry --html why.html
 ```
 
+### 원본을 레포에 두기
+
+결정의 근거가 된 자료는 정제해 소스 노트(`docs/sources/`)로 남깁니다. 설정에 원문 폴더를 적고 채널에 `originals: repo`를 켜면, 원본을 텍스트로 바꾼 원문(`.md`, `.txt`)도 레포에 함께 둡니다. 외부 링크의 권한이 없어도 레포만 보고 근거를 확인할 수 있습니다.
+
+```yaml
+origins:
+  dir: docs/origins # 원문을 두는 레포 안 폴더. 없으면 레포에 두지 않습니다
+  fallback: https://drive.google.com/drive/folders/... # 사진, 엑셀 같은 원래 파일을 올리는 외부 폴더
+  max_bytes: 1048576 # 원문 하나의 크기 상한. 기본 1MB
+
+channels:
+  - id: meeting
+    tool: file
+    sensitivity: normal
+    originals: repo
+```
+
+```sh
+lore add source --from source.json --attach board.md
+```
+
+- `lore`가 파일을 `docs/origins/<소스 노트 ID>.md`로 복사하고, 소스 노트의 `origin`에 그 경로를, `origin_version`에 그 텍스트의 sha256을 적습니다.
+- 레포에는 텍스트만 둡니다. 사진, 엑셀, 녹음, 영상, PDF 같은 원래 파일은 외부에 두고 입력의 `origin_file`, `origin_file_version`으로 가리킵니다. 사진과 엑셀의 텍스트는 `lore-source` 스킬이 추출기로 만듭니다.
+- `normal` 등급이면서 `originals: repo`를 켠 채널만 받습니다. `sensitive`, `excluded`, 등록하지 않은 채널의 `--attach`는 거부합니다.
+- `lore check`가 레포 안 원문의 해시를 소스 노트와 직접 비교합니다. `--origins` 목록이 없어도 됩니다.
+
 ### 버전 올리기
 
 새 릴리스가 나오면 lore를 쓰는 프로젝트에서 `lore update`를 실행합니다. 설치된 실행 파일을 바꾸고, 새 lore로 `lore install`을 다시 실행해 워크플로의 버전까지 맞춥니다. 공개된 릴리스를 `curl`로 받으므로 GitHub 로그인은 필요 없습니다.

@@ -236,7 +236,7 @@ pub fn check(config: &Config, options: &Options) -> Result<CheckReport, LoreErro
             of("frontmatter"),
             "문제에 적힌 머리말 항목을 고치세요.",
         ),
-        freshness_check(&corpus, options.origins),
+        freshness_check(config, &corpus, options.origins),
         index_check(config, &corpus, sources_ok)?,
         guide_check(config)?,
         spec_update_check(
@@ -428,7 +428,7 @@ fn spec_update_check(
 
 /// 새로 생긴 파일이 어떤 스펙의 `paths`, `tests`에 맞는지.
 ///
-/// 소스 폴더, 설정 파일, lore가 설치한 파일, 설정의 `check.ignore`에 맞는 파일은 보지 않는다.
+/// 소스 폴더, 원문 폴더(`origins.dir`), 설정 파일, lore가 설치한 파일, 설정의 `check.ignore`에 맞는 파일은 보지 않는다.
 fn unmapped_check(config: &Config, corpus: &source::Corpus, changes: Option<&[Change]>) -> Check {
     const ID: &str = "unmapped";
     const LABEL: &str = "매핑 누락";
@@ -486,6 +486,8 @@ pub(crate) struct Coverage<'a> {
     ignore: Vec<GlobMatcher>,
     installed: Vec<String>,
     docs: String,
+    /// 레포 안 원문 폴더. 소스 폴더 밖에 두어도 코드로 보지 않는다.
+    origins: Option<String>,
 }
 
 impl<'a> Coverage<'a> {
@@ -495,12 +497,17 @@ impl<'a> Coverage<'a> {
             ignore: compile(&config.ignore),
             installed: install::installed_files(),
             docs: format!("{}/", config.docs),
+            origins: config.origins.dir.as_ref().map(|dir| format!("{dir}/")),
         }
     }
 
-    /// 스펙이 맡아야 할 파일인지. 소스 폴더, 설정 파일, lore가 설치한 파일, `check.ignore`는 아닙니다.
+    /// 스펙이 맡아야 할 파일인지. 소스 폴더, 원문 폴더, 설정 파일, lore가 설치한 파일, `check.ignore`는 아닙니다.
     pub fn is_code(&self, path: &str) -> bool {
         !path.starts_with(&self.docs)
+            && !self
+                .origins
+                .as_ref()
+                .is_some_and(|origins| path.starts_with(origins))
             && path != CONFIG_FILE
             && !self.installed.iter().any(|file| file == path)
             && !self.ignore.iter().any(|glob| glob.is_match(path))
@@ -548,25 +555,61 @@ pub fn parse_origins(name: &str, text: &str, origins: &mut Origins) -> Result<()
     Ok(())
 }
 
-/// 소스 노트에 적힌 원본의 판이 목록의 최신 판과 같은지.
-fn freshness_check(corpus: &source::Corpus, origins: Option<&Origins>) -> Check {
+/// 소스 노트에 적힌 원본의 판이 최신 판과 같은지.
+///
+/// 원본이 레포 안 원문이면 그 파일의 sha256을 직접 비교한다. 그 밖의 원본은 `--origins` 목록과 비교하고,
+/// 목록이 없거나 목록에 없는 원본은 확인하지 못한 건수로 센다.
+fn freshness_check(config: &Config, corpus: &source::Corpus, origins: Option<&Origins>) -> Check {
     const ID: &str = "freshness";
     const LABEL: &str = "소스 노트 신선도";
-    let Some(origins) = origins else {
+    let notes: Vec<(&source::Document, &source::SourceNote)> = corpus
+        .of_kind(source::Kind::Source)
+        .filter_map(|doc| match &doc.record {
+            source::Record::Source(note) => Some((doc, note)),
+            _ => None,
+        })
+        .collect();
+    if origins.is_none()
+        && !notes
+            .iter()
+            .any(|(_, note)| config.origin_in_repo(&note.origin))
+    {
         return Check::skipped(
             ID,
             LABEL,
             true,
             "--origins로 원본의 최신 판 목록을 주지 않았습니다.",
         );
-    };
+    }
     let mut problems = Vec::new();
     let mut unchecked = 0;
-    for doc in corpus.of_kind(source::Kind::Source) {
-        let source::Record::Source(note) = &doc.record else {
+    for (doc, note) in notes {
+        if config.origin_in_repo(&note.origin) {
+            match std::fs::read(config.root.join(&note.origin)) {
+                Err(error) => problems.push(Problem::new(
+                    &doc.path,
+                    Some("origin"),
+                    "missing_origin",
+                    format!("레포 안 원문 '{}'을 읽지 못했습니다: {error}", note.origin),
+                )),
+                Ok(bytes) => {
+                    let latest = source::sha256_hex(&bytes);
+                    if latest != note.origin_version {
+                        problems.push(Problem::new(
+                            &doc.path,
+                            Some("origin_version"),
+                            "stale_source",
+                            format!(
+                                "레포 안 원문 '{}'의 sha256이 '{latest}'로 바뀌었습니다. 소스 노트는 '{}'에서 추출했습니다.",
+                                note.origin, note.origin_version
+                            ),
+                        ));
+                    }
+                }
+            }
             continue;
-        };
-        match origins.get(&note.origin) {
+        }
+        match origins.and_then(|origins| origins.get(&note.origin)) {
             None => unchecked += 1,
             Some(latest) if *latest != note.origin_version => problems.push(Problem::new(
                 &doc.path,
@@ -584,7 +627,7 @@ fn freshness_check(corpus: &source::Corpus, origins: Option<&Origins>) -> Check 
         ID,
         LABEL,
         problems,
-        "원본을 다시 정제해 lore add source로 소스 노트를 갱신하세요.",
+        "원본을 다시 정제해 lore add source로 소스 노트를 갱신하세요. 레포 안 원문이 바뀌었으면 그 파일을 --attach로 다시 넘기고, 없어졌으면 되돌리세요.",
     );
     check.unchecked = (unchecked > 0).then_some(unchecked);
     check

@@ -110,3 +110,26 @@ pub fn stdout(output: &Output) -> String {
 pub fn json(output: &Output) -> serde_json::Value {
     serde_json::from_str(stdout(output).trim()).expect("표준 출력은 JSON이어야 한다")
 }
+
+/// 설정에 레포 안 원문 폴더를 더하고 `github` 채널의 원문을 레포에 두게 한다. 민감 채널에도 켜 두어
+/// 등급이 일반이 아니면 받지 않는지 볼 수 있게 한다.
+pub fn enable_origins(dir: &Path, origins_dir: &str) {
+    let file = dir.join("lore.config.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = text.replace(
+        "    sensitivity: normal\n",
+        "    sensitivity: normal\n    originals: repo\n",
+    );
+    let text = text.replace(
+        "    sensitivity: sensitive\n",
+        "    sensitivity: sensitive\n    originals: repo\n",
+    );
+    assert!(text.contains("originals: repo"));
+    std::fs::write(
+        file,
+        format!(
+            "{text}\norigins:\n  dir: {origins_dir}\n  fallback: https://drive.google.com/drive/folders/originals\n  max_bytes: 200\n"
+        ),
+    )
+    .unwrap();
+}

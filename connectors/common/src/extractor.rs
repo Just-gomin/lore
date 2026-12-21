@@ -16,7 +16,8 @@ use crate::{Candidate, ConnectorError, candidates_json, error_json};
 pub struct Input {
     pub file: PathBuf,
     pub channel: String,
-    pub origin: String,
+    /// 원래 파일을 둔 곳의 링크. 원문을 레포에 두고 원래 파일을 따로 두지 않으면 없습니다.
+    pub origin: Option<String>,
     pub kind: String,
     pub title: Option<String>,
     /// `YYYY-MM-DD`
@@ -91,7 +92,15 @@ pub fn parse_input(text: &str) -> Result<(Input, Extra), ConnectorError> {
     };
     let file = take("file", true)?.unwrap_or_default();
     let channel = take("channel", true)?.unwrap_or_default();
-    let origin = take("origin", true)?.unwrap_or_default();
+    let origin = take("origin", false)?;
+    if origin
+        .as_deref()
+        .is_some_and(|origin| origin.trim().is_empty())
+    {
+        return Err(invalid(
+            "origin이 비어 있습니다. 링크가 없으면 항목을 빼세요.",
+        ));
+    }
     let kind = take("kind", false)?.unwrap_or_else(|| "reference".to_string());
     let title = take("title", false)?;
     let occurred_at = take("occurred_at", false)?;
@@ -186,7 +195,7 @@ pub fn candidate(
         title,
         kind: input.kind,
         channel: input.channel,
-        origin: input.origin,
+        origin: input.origin.unwrap_or_default(),
         origin_version: sha256_hex(bytes),
         occurred_at,
         text: extracted.text,
@@ -244,8 +253,11 @@ mod tests {
 
     #[test]
     fn 꼭_있어야_할_항목과_모르는_항목을_오류로_낸다() {
-        let error = parse_input(r#"{"file": "a.md", "channel": "memo"}"#).unwrap_err();
+        let error = parse_input(r#"{"file": "a.md", "origin": "x"}"#).unwrap_err();
         assert_eq!(error.code, "invalid_input");
+        assert!(error.message.contains("channel"));
+        let error =
+            parse_input(r#"{"file": "a.md", "channel": "memo", "origin": " "}"#).unwrap_err();
         assert!(error.message.contains("origin"));
 
         let (_, mut extra) =
@@ -313,6 +325,18 @@ mod tests {
         assert!(local_date("2026-11-03T01:02:03Z").is_some());
         assert_eq!(local_date("2026-11-033"), None);
         assert_eq!(local_date("모름"), None);
+    }
+
+    #[test]
+    fn 원본_링크가_없으면_후보에서_origin을_뺀다() {
+        let (input, _) =
+            parse_input(r#"{"file": "memo.md", "channel": "memo", "occurred_at": "2026-11-02"}"#)
+                .unwrap();
+        assert_eq!(input.origin, None);
+        let made = candidate(input, b"abc", Extracted::default()).unwrap();
+        let json = candidates_json(&[made]);
+        assert!(!json.contains("\"origin\":"), "{json}");
+        assert!(json.contains("\"origin_version\":"), "{json}");
     }
 
     fn candidate_title(input: Input) -> String {
