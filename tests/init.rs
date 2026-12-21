@@ -106,15 +106,21 @@ fn 원본을_두는_곳과_원문을_레포에_두는_채널을_보여_준다() 
         })
     );
     assert_eq!(report["channels"][0]["originals"], "repo");
-    // 민감 등급은 originals: repo를 켜도 레포에 두지 않는다.
+    // 민감 등급은 originals: repo를 켜도 레포에 두지 않고, 무시된다고 알린다.
     assert_eq!(report["channels"][1]["id"], "kakaotalk");
-    assert!(report["channels"][1].get("originals").is_none());
+    assert_eq!(report["channels"][1]["originals"], "ignored");
+    assert_eq!(report["channels"][2]["id"], "hr");
+    assert!(report["channels"][2].get("originals").is_none());
     // 원문 폴더는 소스 폴더 안이라 코드 파일 수는 그대로다.
     assert_eq!(report["coverage"]["files"], before["coverage"]["files"]);
 
     let text = stdout(&lore_in(dir.path(), &["init", "--for-human"]));
     assert!(
         text.contains("\n  레포 안 원문 폴더: docs/origins"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n  originals: repo 무시됨(일반 등급이 아님): kakaotalk\n"),
         "{text}"
     );
     assert!(

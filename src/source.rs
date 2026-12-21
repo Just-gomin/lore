@@ -88,6 +88,8 @@ pub struct SourceNote {
     pub origin_version: String,
     pub extracted_at: String,
     pub sensitivity: String,
+    /// 이 노트를 만든 채널의 ID. `lore check`가 지금 설정의 등급과 맞는지 볼 때 쓴다. 예전 노트에는 없다.
+    pub channel: Option<String>,
     /// 원문을 레포에 둘 때, 외부에 둔 원래 파일(사진, 엑셀 등)의 링크.
     pub origin_file: Option<String>,
     /// 원래 파일의 sha256. 같은 파일을 두 번 등록하지 않게 스킬이 찾아본다.
@@ -354,6 +356,7 @@ pub fn parse_document(
             sensitivity: fields
                 .choice("sensitivity", &["normal", "sensitive"], true)
                 .unwrap_or_default(),
+            channel: fields.string("channel", false),
             origin_file: fields.string("origin_file", false),
             origin_file_version: fields.string("origin_file_version", false),
         }),

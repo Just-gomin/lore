@@ -101,6 +101,12 @@ pub struct Record {
     /// 결정이면 이 결정을 낳은 사고, 사고면 이 사고가 낳은 결정.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub related: Vec<String>,
+    /// 소스 노트가 가리키는 원본. 링크이거나 레포 안 원문의 경로다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// 소스 노트의 원문을 레포에 둘 때, 외부에 둔 원래 파일의 링크.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// `--depth source`일 때 근거가 된 소스 노트.
@@ -354,9 +360,18 @@ impl Reader<'_> {
             (None, None)
         };
 
+        let origin_field = |key: &str| {
+            (kind == "source")
+                .then(|| frontmatter.get(key)?.as_str().map(str::to_string))
+                .flatten()
+        };
+        let (origin, origin_file) = (origin_field("origin"), origin_field("origin_file"));
+
         Ok(Record {
             id: id.to_string(),
             date: id_date(id),
+            origin,
+            origin_file,
             title,
             path,
             status: if kind == "decision" { status } else { None },
@@ -496,6 +511,12 @@ fn render_sources(record: &Record) -> String {
     let mut text = String::new();
     for note in record.sources.iter().flatten() {
         text.push_str(&format!("\n\n  근거  {}  {}", note.id, note.title));
+        if let Some(origin) = &note.origin {
+            text.push_str(&format!("\n    원본  {origin}"));
+        }
+        if let Some(file) = &note.origin_file {
+            text.push_str(&format!("\n    원래 파일  {file}"));
+        }
         if let Some(body) = &note.body {
             text.push_str(&format!("\n\n{}", indent(&indent(body))));
         }
@@ -538,6 +559,12 @@ fn render_record(record: &Record) -> String {
         facts.push((label, record.related.join(", ")));
     }
     facts.push(("문서", record.path.clone()));
+    if let Some(origin) = &record.origin {
+        facts.push(("원본", origin.clone()));
+    }
+    if let Some(file) = &record.origin_file {
+        facts.push(("원래 파일", file.clone()));
+    }
     let width = facts
         .iter()
         .map(|(label, _)| display_width(label))
