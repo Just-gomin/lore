@@ -127,3 +127,21 @@ lore update [--version <X.Y.Z>] [--dry-run]
 ```json
 {"ok":true,"dry_run":false,"from":"0.7.1","to":"0.7.2","executables":[{"path":"~/.local/bin/lore","change":"updated"}],"not_installed":["lore-connector-git","lore-connector-github","lore-extractor-image","lore-extractor-markdown","lore-extractor-xlsx"],"project":{"root":"<블로그>","files":[{"path":"lore.config.yaml","change":"unchanged"},{"path":"docs/specs/","change":"unchanged"},{"path":"docs/decisions/","change":"unchanged"},{"path":"docs/incidents/","change":"unchanged"},{"path":"docs/sources/","change":"unchanged"},{"path":"AGENTS.md","change":"unchanged"},{"path":"CLAUDE.md","change":"unchanged"},{"path":".claude/skills/lore-record/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-source/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-sync/SKILL.md","change":"unchanged"},{"path":".github/workflows/lore.yml","change":"updated"}]}}
 ```
+
+### 0.8.0 확인 기록
+
+0.8.0을 릴리스(lore #73, `v0.8.0`)했습니다. 0.7.2 이후 들어간 것은 원본을 텍스트로 바꾼 원문을 레포에 보관하는 기능(#72)과 문서(#71)입니다. #72에서 `lore add source --attach`, 설정의 `origins`와 채널의 `originals: repo`가 생겼고, `templates/`의 안내문, 설정 템플릿, 스킬(`lore-source`, `lore-init-channels`, `lore-init-collect`)이 바뀌었습니다. 릴리스에 0.7.2와 같은 구성으로 바이너리 열두 개가 올라갔습니다.
+
+0.7.2 때처럼 블로그 폴더에서 `lore update`를 한 번 실행해 Mac의 실행 파일과 블로그를 함께 맞췄습니다. 손으로 바꾼 것은 없습니다.
+
+- **Mac의 실행 파일**: `~/.local/bin/lore`의 `lore --version`이 실행 전 0.7.2, 실행 후 0.8.0입니다. 그 폴더에 없던 커넥터와 추출기는 설치되지 않았고 이름만 나왔습니다.
+- **블로그(블로그 #49)**: 안내문과 스킬이 바뀐 릴리스라 바뀐 파일이 셋입니다. `.github/workflows/lore.yml`은 `LORE_VERSION`(0.7.2 → 0.8.0)과 `lore-hash` 두 줄이고, `AGENTS.md`는 lore 구간이, `.claude/skills/lore-source/SKILL.md`는 스킬 본문이 바뀌었습니다. `lore-record`, `lore-sync` 스킬과 `CLAUDE.md`는 그대로입니다. 블로그 PR의 CI에서 0.8.0으로 돈 `lore check`가 통과했습니다.
+- **설정은 그대로입니다.** `lore update`는 이미 있는 `lore.config.yaml`을 고치지 않으므로, 설정 템플릿에 더한 `origins` 주석 예시는 블로그에 들어가지 않았습니다. 블로그는 `origins.dir`과 `originals: repo`를 적지 않아 원본을 레포에 두지 않는 지금까지의 동작 그대로입니다. `lore init` 스킬은 블로그에 설치되어 있지 않아 목록에 나오지 않았습니다.
+- 블로그의 커밋 훅이 prettier를 돌리지만 설치한 파일은 바뀌지 않았고, 커밋 뒤의 `lore check`에서 안내문 일치가 통과했습니다.
+- 먼저 실행한 `--dry-run`은 실행 파일과 프로젝트를 바꾸지 않았고, 바뀔 것으로 낸 목록이 실제로 바뀐 것과 같았습니다. 한 번 더 실행하면 바뀌는 것이 없습니다.
+
+블로그에서 실행한 `lore update`의 출력입니다. 경로만 `~`와 `<블로그>`로 줄였습니다.
+
+```json
+{"ok":true,"dry_run":false,"from":"0.7.2","to":"0.8.0","executables":[{"path":"~/.local/bin/lore","change":"updated"}],"not_installed":["lore-connector-git","lore-connector-github","lore-extractor-image","lore-extractor-markdown","lore-extractor-xlsx"],"project":{"root":"<블로그>","files":[{"path":"lore.config.yaml","change":"unchanged"},{"path":"docs/specs/","change":"unchanged"},{"path":"docs/decisions/","change":"unchanged"},{"path":"docs/incidents/","change":"unchanged"},{"path":"docs/sources/","change":"unchanged"},{"path":"AGENTS.md","change":"updated"},{"path":"CLAUDE.md","change":"unchanged"},{"path":".claude/skills/lore-record/SKILL.md","change":"unchanged"},{"path":".claude/skills/lore-source/SKILL.md","change":"updated"},{"path":".claude/skills/lore-sync/SKILL.md","change":"unchanged"},{"path":".github/workflows/lore.yml","change":"updated"}]}}
+```
