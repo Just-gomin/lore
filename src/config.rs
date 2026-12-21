@@ -184,6 +184,16 @@ struct RawProject {
     docs: Option<String>,
 }
 
+/// `origin`이 레포 안 파일을 가리킬 수 있는 꼴인지. `:`이 없고 `..`이나 빈 조각이 없는 상대 경로다.
+///
+/// 링크(`https://...`)와 `git:<sha>` 같은 원본은 `:`이 있어 여기에 들지 않는다.
+pub fn is_repo_path(origin: &str) -> bool {
+    !origin.contains(':')
+        && origin
+            .split('/')
+            .all(|part| !part.is_empty() && part != "..")
+}
+
 /// `start`부터 위로 올라가며 설정 파일이 있는 폴더를 찾는다.
 pub fn find_root(start: &Path) -> Option<PathBuf> {
     start
@@ -551,6 +561,24 @@ mod tests {
         assert!(!parsed.origin_in_repo("docs/origins"));
         assert!(!parsed.origin_in_repo("docs/origins/../secret.md"));
         assert!(!parsed.origin_in_repo("https://example.com/docs/origins/a.md"));
+    }
+
+    #[test]
+    fn 레포_안_파일을_가리킬_수_있는_origin을_가린다() {
+        for origin in ["docs/origins/SRC-20261110-a.md", "a.txt"] {
+            assert!(is_repo_path(origin), "{origin}");
+        }
+        for origin in [
+            "https://example.com/a.md",
+            "git:abc123",
+            "../a.md",
+            "docs/../a.md",
+            "/tmp/a.md",
+            "docs//a.md",
+            "",
+        ] {
+            assert!(!is_repo_path(origin), "{origin}");
+        }
     }
 
     #[test]

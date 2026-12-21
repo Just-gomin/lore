@@ -120,6 +120,13 @@ fn 깊이를_내리면_본문과_소스_노트가_붙는다() {
     assert_eq!(ids(&record["sources"]), ["SRC-20261103-retry-meeting"]);
     assert!(record["sources"][0]["body"].is_string());
     assert_eq!(
+        record["sources"][0]["origin"],
+        "https://drive.google.com/file/d/retry-meeting"
+    );
+    assert!(record["sources"][0].get("origin_file").is_none());
+    // 결정과 사고에는 원본 항목이 없다.
+    assert!(record.get("origin").is_none());
+    assert_eq!(
         record["links"],
         serde_json::json!(["https://github.com/org/repo/pull/231"])
     );
@@ -430,5 +437,49 @@ fn 자세히_안내는_위로_올린_기록을_먼저_가리킨다() {
     assert!(
         text.contains("자세히: lore why ADR-20261102-types --depth doc"),
         "{text}"
+    );
+}
+
+#[test]
+fn 소스_노트의_원본과_원래_파일을_보여_준다() {
+    let dir = repo("payment");
+    let note = "docs/sources/SRC-20261103-retry-meeting.md";
+    let file = dir.path().join(note);
+    let text = std::fs::read_to_string(&file).unwrap().replace(
+        "origin: https://drive.google.com/file/d/retry-meeting\n",
+        "origin: docs/origins/SRC-20261103-retry-meeting.md\norigin_file: https://drive.google.com/file/d/retry-meeting\n",
+    );
+    assert!(text.contains("origin_file:"));
+    std::fs::write(&file, text).unwrap();
+
+    // 소스 노트를 직접 물으면 요약 깊이에서도 나온다.
+    let report = json(&lore_in(dir.path(), &["why", "SRC-20261103-retry-meeting"]));
+    let record = &report["records"][0];
+    assert_eq!(
+        record["origin"],
+        "docs/origins/SRC-20261103-retry-meeting.md"
+    );
+    assert_eq!(
+        record["origin_file"],
+        "https://drive.google.com/file/d/retry-meeting"
+    );
+
+    let human = stdout(&lore_in(
+        dir.path(),
+        &[
+            "why",
+            "ADR-20261105-retry-queue",
+            "--depth",
+            "source",
+            "--for-human",
+        ],
+    ));
+    assert!(
+        human.contains(
+            "  근거  SRC-20261103-retry-meeting  결제 재시도 방식 회의
+    원본  docs/origins/SRC-20261103-retry-meeting.md
+    원래 파일  https://drive.google.com/file/d/retry-meeting"
+        ),
+        "{human}"
     );
 }

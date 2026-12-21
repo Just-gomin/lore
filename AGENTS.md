@@ -40,7 +40,7 @@
 | `src/index.rs`       | `docs/INDEX.md` 본문 만들기                          |
 | `src/build.rs`       | `lore build`: 디비와 인덱스 만들기                   |
 | `src/add.rs`         | `lore add`: 결정, 사고 기록, 스펙 만들기             |
-| `src/add_source.rs`  | `lore add source`: 등급을 적용해 소스 노트 만들기. `--attach`로 받은 텍스트 원문을 레포에 둠 |
+| `src/add_source.rs`  | `lore add source`: 등급을 적용해 소스 노트 만들기. `--attach`로 받은 텍스트 원문을 레포에 두고, 외부 링크로 되돌릴 때는 그 원문을 지움 |
 | `src/install.rs`     | `lore install`, `lore uninstall`: 안내문, 뼈대, 스킬, 워크플로 |
 | `src/update.rs`      | `lore update`: 실행 파일과 프로젝트를 릴리스 버전에 맞춤. 네트워크(`curl`)를 쓰는 유일한 곳 |
 | `src/check.rs`       | `lore check`: 기계적 검사와 판단이 드는 검사         |

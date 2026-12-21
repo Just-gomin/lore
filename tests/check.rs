@@ -208,7 +208,7 @@ fn 사람용_출력은_실패를_먼저_보여_주고_표준_출력으로_낸다
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stdout(&output),
-        "lore check: 실패 1, 건너뜀 3, 통과 4
+        "lore check: 실패 1, 건너뜀 3, 통과 5
 
 실패  인덱스 일치
   docs/INDEX.md 인덱스 파일이 없습니다.
@@ -228,6 +228,9 @@ fn 사람용_출력은_실패를_먼저_보여_주고_표준_출력으로_낸다
 통과  참조 유효성
 
 통과  머리말 형식
+
+통과  소스 노트 등급
+  channel이 없어 확인하지 못한 소스 노트 2건
 
 통과  안내문 일치
 "
@@ -620,7 +623,7 @@ fn 판단이_드는_검사의_사람용_출력은_스펙과_파일을_보여_준
     assert_eq!(output.status.code(), Some(0));
     let text = stdout(&output);
     assert!(
-        text.starts_with("lore check: 경고 2, 건너뜀 1, 통과 5\n"),
+        text.starts_with("lore check: 경고 2, 건너뜀 1, 통과 6\n"),
         "{text}"
     );
     assert!(
@@ -855,7 +858,8 @@ fn attach_board(dir: &Path) {
     std::fs::write(dir.join("board.md"), "# 화이트보드\n").unwrap();
     let input = serde_json::json!({
         "title": "화이트보드", "slug": "board", "kind": "discussion",
-        "channel": "github", "occurred_at": "2026-11-10", "body": "- 재시도 5회\n"
+        "channel": "github", "occurred_at": "2026-11-10", "body": "- 재시도 5회\n",
+        "origin_file": BOARD_LINK
     });
     let output = lore_with_input(
         dir,
@@ -874,6 +878,7 @@ fn attach_board(dir: &Path) {
     assert!(lore_in(dir, &["build"]).status.success());
 }
 
+const BOARD_LINK: &str = "https://drive.google.com/file/d/board";
 const BOARD_ORIGIN: &str = "docs/origins/SRC-20261110-board.md";
 const BOARD_NOTE: &str = "docs/sources/SRC-20261110-board.md";
 
@@ -920,7 +925,7 @@ fn 레포_안_원문이_바뀌거나_없어지면_신선도_실패다() {
 }
 
 #[test]
-fn 원문_폴더가_설정에_없으면_레포_경로인_origin도_목록으로만_본다() {
+fn 원문_폴더_설정도_파일도_없으면_레포_경로인_origin은_확인하지_못한_것으로_본다() {
     let dir = clean_repo();
     attach_board(dir.path());
     let config = dir.path().join("lore.config.yaml");
@@ -952,4 +957,154 @@ fn 소스_폴더_밖의_원문_폴더는_매핑_누락에서_뺀다() {
             "outcome": "warned",
         })]
     );
+}
+
+fn rewrite_config(dir: &Path, from: &str, to: &str) {
+    edit(dir, "lore.config.yaml", from, to);
+}
+
+#[test]
+fn 원문이_원문_폴더_밖에_있으면_해시가_같아도_신선도_실패다() {
+    // 원문 폴더를 옮긴 설정과, 원문 폴더를 뺀 설정 모두 같다.
+    for (from, to) in [
+        ("  dir: docs/origins\n", "  dir: docs/raw\n"),
+        ("  dir: docs/origins\n", ""),
+    ] {
+        let dir = clean_repo();
+        attach_board(dir.path());
+        rewrite_config(dir.path(), from, to);
+        let output = lore_in(dir.path(), &["check"]);
+        assert_eq!(output.status.code(), Some(1), "{to:?}");
+        let report = json(&output);
+        assert_eq!(
+            codes(&report, "freshness"),
+            ["origin_outside_dir"],
+            "{to:?}"
+        );
+        let problem = &check_of(&report, "freshness")["problems"][0];
+        assert_eq!(problem["path"], BOARD_NOTE);
+        assert_eq!(problem["field"], "origin");
+
+        // 원문을 고치면 그것도 잡는다. 예전에는 원문 폴더를 빼거나 옮기면 통과했다.
+        std::fs::write(dir.path().join(BOARD_ORIGIN), "고침\n").unwrap();
+        let report = json(&lore_in(dir.path(), &["check"]));
+        let mut found = codes(&report, "freshness");
+        found.sort();
+        assert_eq!(found, ["origin_outside_dir", "stale_source"], "{to:?}");
+    }
+}
+
+#[test]
+fn channel이_없는_소스_노트의_등급은_확인하지_못한_건수로_센다() {
+    let dir = clean_repo();
+    let report = json(&lore_in(dir.path(), &["check"]));
+    assert_eq!(status_of(&report, "sensitivity"), "pass");
+    assert_eq!(check_of(&report, "sensitivity")["unchecked"], 2);
+    assert_eq!(check_of(&report, "sensitivity")["blocking"], true);
+
+    attach_board(dir.path());
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let report = json(&output);
+    assert_eq!(status_of(&report, "sensitivity"), "pass");
+    assert_eq!(check_of(&report, "sensitivity")["unchecked"], 2);
+}
+
+#[test]
+fn 원문을_둘_수_없게_된_채널의_원문은_등급_검사_실패다() {
+    let dir = clean_repo();
+    attach_board(dir.path());
+    // github 채널에서 originals: repo만 뺀다. 등급은 normal 그대로다.
+    rewrite_config(
+        dir.path(),
+        "    sensitivity: normal\n    originals: repo\n",
+        "    sensitivity: normal\n",
+    );
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    assert_eq!(codes(&report, "sensitivity"), ["original_not_allowed"]);
+    let problem = &check_of(&report, "sensitivity")["problems"][0];
+    assert_eq!(problem["path"], BOARD_NOTE);
+    assert_eq!(problem["field"], "origin");
+    assert!(check_of(&report, "sensitivity")["fix"].is_string());
+    // 원문은 그대로라 신선도는 통과다.
+    assert_eq!(status_of(&report, "freshness"), "pass");
+}
+
+#[test]
+fn 등급이_민감으로_바뀐_채널의_노트는_실패이고_링크로_다시_넣으면_통과한다() {
+    let dir = clean_repo();
+    attach_board(dir.path());
+    rewrite_config(
+        dir.path(),
+        "    sensitivity: normal\n    originals: repo\n",
+        "    sensitivity: sensitive\n    originals: repo\n",
+    );
+    let report = json(&lore_in(dir.path(), &["check"]));
+    let mut found = codes(&report, "sensitivity");
+    found.sort();
+    assert_eq!(found, ["original_not_allowed", "sensitivity_changed"]);
+
+    // 원본의 외부 링크로 다시 넣으면 본문과 원문이 지워진다.
+    let input = serde_json::json!({
+        "title": "화이트보드", "slug": "board", "kind": "discussion", "channel": "github",
+        "origin": BOARD_LINK, "origin_version": "v1", "occurred_at": "2026-11-10"
+    });
+    let output = lore_with_input(dir.path(), &["add", "source"], &input.to_string());
+    let added = json(&output);
+    assert_eq!(added["sensitivity"], "sensitive", "{added}");
+    assert_eq!(added["removed"], BOARD_ORIGIN);
+    assert!(!dir.path().join(BOARD_ORIGIN).exists());
+    assert!(lore_in(dir.path(), &["build"]).status.success());
+
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let report = json(&output);
+    assert_eq!(status_of(&report, "sensitivity"), "pass");
+    assert_eq!(status_of(&report, "freshness"), "skip");
+}
+
+#[test]
+fn 일반이_아닌_채널의_노트에_본문만_남아도_등급_검사_실패다() {
+    let dir = clean_repo();
+    // 민감 채널의 노트에 손으로 본문을 더했다.
+    let note = "docs/sources/SRC-20261103-retry-meeting.md";
+    edit(
+        dir.path(),
+        note,
+        "kind: discussion\n",
+        "kind: discussion\nchannel: kakaotalk\n",
+    );
+    let report = json(&lore_in(dir.path(), &["check"]));
+    assert_eq!(status_of(&report, "sensitivity"), "pass");
+    assert_eq!(check_of(&report, "sensitivity")["unchecked"], 1);
+
+    let file = dir.path().join(note);
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}\n- 옮겨 적은 내용\n")).unwrap();
+    let report = json(&lore_in(dir.path(), &["check"]));
+    assert_eq!(codes(&report, "sensitivity"), ["sensitivity_changed"]);
+    assert_eq!(
+        check_of(&report, "sensitivity")["problems"][0]["field"],
+        "sensitivity"
+    );
+
+    // 제외 등급이 된 채널과 설정에서 사라진 채널의 normal 노트도 걸린다.
+    let thread = "docs/sources/SRC-20261020-incident-thread.md";
+    for channel in ["hr", "gone"] {
+        let dir = clean_repo();
+        edit(
+            dir.path(),
+            thread,
+            "kind: discussion\n",
+            &format!("kind: discussion\nchannel: {channel}\n"),
+        );
+        let report = json(&lore_in(dir.path(), &["check"]));
+        assert_eq!(
+            codes(&report, "sensitivity"),
+            ["sensitivity_changed"],
+            "{channel}"
+        );
+    }
 }

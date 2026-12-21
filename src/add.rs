@@ -71,7 +71,11 @@ pub fn add(config: &Config, record: &NewRecord) -> Result<AddReport, LoreError> 
     // 레포의 다른 문서에 있는 문제는 새 기록을 막지 않는다.
     let (corpus, _) = source::read_lenient(config);
     if corpus.get(&id).is_some() || config.root.join(&path).exists() {
-        return Err(LoreError::IdExists { id, path });
+        return Err(LoreError::IdExists {
+            id,
+            path,
+            hint: None,
+        });
     }
 
     let text = render(record, &id);

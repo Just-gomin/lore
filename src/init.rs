@@ -34,6 +34,7 @@ pub struct ChannelStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
     /// 원문을 레포에 두는 채널이면 `repo`. 일반 등급이면서 `originals: repo`일 때다.
+    /// `originals: repo`를 적었지만 일반 등급이 아니라 쓰이지 않으면 `ignored`다.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub originals: Option<&'static str>,
 }
@@ -103,7 +104,11 @@ pub fn init(config: &Config, cwd: &Path, scope: Option<&str>) -> Result<InitRepo
             id: channel.id.clone(),
             sensitivity: channel.sensitivity.name(),
             tool: channel.tool.clone(),
-            originals: config.keeps_originals(&channel.id).then_some("repo"),
+            originals: match (channel.originals_repo, channel.sensitivity) {
+                (false, _) => None,
+                (true, crate::config::Sensitivity::Normal) => Some("repo"),
+                (true, _) => Some("ignored"),
+            },
         })
         .collect();
     let origins = (config.origins.dir.is_some() || config.origins.fallback.is_some()).then(|| {
@@ -171,6 +176,18 @@ pub fn render(report: &InitReport) -> String {
     }
     for path in &coverage.unmapped {
         text.push_str(&format!("\n    {path}"));
+    }
+    let ignored: Vec<&str> = report
+        .channels
+        .iter()
+        .filter(|channel| channel.originals == Some("ignored"))
+        .map(|channel| channel.id.as_str())
+        .collect();
+    if !ignored.is_empty() {
+        text.push_str(&format!(
+            "\n  originals: repo 무시됨(일반 등급이 아님): {}",
+            ignored.join(", ")
+        ));
     }
     if let Some(origins) = &report.origins {
         if let Some(dir) = &origins.dir {

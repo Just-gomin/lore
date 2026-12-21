@@ -98,7 +98,9 @@ lore add source --from source.json --attach board.md
 - `lore`가 파일을 `docs/origins/<소스 노트 ID>.md`로 복사하고, 소스 노트의 `origin`에 그 경로를, `origin_version`에 그 텍스트의 sha256을 적습니다.
 - 레포에는 텍스트만 둡니다. 사진, 엑셀, 녹음, 영상, PDF 같은 원래 파일은 외부에 두고 입력의 `origin_file`, `origin_file_version`으로 가리킵니다. 사진과 엑셀의 텍스트는 `lore-source` 스킬이 추출기로 만듭니다.
 - `normal` 등급이면서 `originals: repo`를 켠 채널만 받습니다. `sensitive`, `excluded`, 등록하지 않은 채널의 `--attach`는 거부합니다.
-- `lore check`가 레포 안 원문의 해시를 소스 노트와 직접 비교합니다. `--origins` 목록이 없어도 됩니다.
+- `lore check`가 레포 안 원문의 해시를 소스 노트와 직접 비교합니다. `--origins` 목록이 없어도 됩니다. 원문이 `origins.dir` 밖에 있으면 해시가 같아도 실패합니다.
+- 링크로 등록해 둔 소스 노트에 원문을 붙이려면 입력의 `origin_file`에 그 링크를 넣고 `--attach`로 넘깁니다. 같은 노트를 갱신합니다.
+- 소스 노트 머리말에 `channel`을 적어 둡니다. 채널의 등급이나 `originals`를 나중에 바꿔 노트와 어긋나면 `lore check`가 실패로 알립니다. 원본의 외부 링크를 `origin`으로 해서 `--attach` 없이 다시 넣으면 본문과 레포의 원문을 지금 등급대로 정리합니다. 이미 푸시한 내용은 git 이력에 남습니다.
 
 ### 버전 올리기
 

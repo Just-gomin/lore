@@ -91,6 +91,9 @@ pub enum LoreError {
     IdExists {
         id: String,
         path: String,
+        /// 이미 있는 기록을 갱신하려던 것일 때 어떻게 넘겨야 하는지.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hint: Option<String>,
     },
     /// 조회 대상에 해당하는 노드가 없다.
     TargetNotFound {
@@ -147,10 +150,16 @@ impl fmt::Display for LoreError {
                 f,
                 "{path}의 lore 구간 표식이 깨져 있습니다. 시작과 끝 표식이 하나씩 있도록 손으로 고친 뒤 다시 실행하세요."
             ),
-            LoreError::IdExists { id, path } => write!(
-                f,
-                "ID '{id}'를 이미 씁니다({path}). 슬러그나 날짜를 바꾸세요."
-            ),
+            LoreError::IdExists { id, path, hint } => {
+                write!(
+                    f,
+                    "ID '{id}'를 이미 씁니다({path}). 슬러그나 날짜를 바꾸세요."
+                )?;
+                match hint {
+                    Some(hint) => write!(f, " {hint}"),
+                    None => Ok(()),
+                }
+            }
             LoreError::TargetNotFound { target } => write!(
                 f,
                 "'{target}'에 해당하는 기록이나 파일이 없습니다. ID, 스펙의 paths에 든 파일 경로, 분석을 켠 레포에서는 `파일 경로#심볼`을 넘기세요."
