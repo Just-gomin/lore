@@ -88,6 +88,10 @@ pub struct SourceNote {
     pub origin_version: String,
     pub extracted_at: String,
     pub sensitivity: String,
+    /// 원문을 레포에 둘 때, 외부에 둔 원래 파일(사진, 엑셀 등)의 링크.
+    pub origin_file: Option<String>,
+    /// 원래 파일의 sha256. 같은 파일을 두 번 등록하지 않게 스킬이 찾아본다.
+    pub origin_file_version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -350,6 +354,8 @@ pub fn parse_document(
             sensitivity: fields
                 .choice("sensitivity", &["normal", "sensitive"], true)
                 .unwrap_or_default(),
+            origin_file: fields.string("origin_file", false),
+            origin_file_version: fields.string("origin_file_version", false),
         }),
     };
     fields.finish();

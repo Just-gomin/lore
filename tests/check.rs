@@ -4,7 +4,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{git, json, lore_in, repo, stdout};
+use common::{enable_origins, git, json, lore_in, lore_with_input, repo, stdout};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -847,4 +847,109 @@ fn check_scope_밖으로_이름을_바꾼_파일은_매핑_누락으로_보지_�
     assert_eq!(status_of(&report, "unmapped"), "pass");
     // 원래 경로가 범위 안이라 옮겨 간 스펙의 동반 갱신은 본다.
     assert_eq!(status_of(&report, "spec_update"), "warn");
+}
+
+/// 원문을 레포에 둔 소스 노트 하나를 만든다. 원문은 `docs/origins/SRC-20261110-board.md`다.
+fn attach_board(dir: &Path) {
+    enable_origins(dir, "docs/origins");
+    std::fs::write(dir.join("board.md"), "# 화이트보드\n").unwrap();
+    let input = serde_json::json!({
+        "title": "화이트보드", "slug": "board", "kind": "discussion",
+        "channel": "github", "occurred_at": "2026-11-10", "body": "- 재시도 5회\n"
+    });
+    let output = lore_with_input(
+        dir,
+        &[
+            "add",
+            "source",
+            "--attach",
+            "board.md",
+            "--date",
+            "2026-11-11",
+        ],
+        &input.to_string(),
+    );
+    assert!(output.status.success(), "{}", stdout(&output));
+    std::fs::remove_file(dir.join("board.md")).unwrap();
+    assert!(lore_in(dir, &["build"]).status.success());
+}
+
+const BOARD_ORIGIN: &str = "docs/origins/SRC-20261110-board.md";
+const BOARD_NOTE: &str = "docs/sources/SRC-20261110-board.md";
+
+#[test]
+fn 레포_안_원문은_목록_없이도_해시를_직접_비교한다() {
+    let dir = clean_repo();
+    attach_board(dir.path());
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    let report = json(&output);
+    assert_eq!(status_of(&report, "freshness"), "pass");
+    // 고정 예제의 두 노트는 원본이 레포 밖이라 목록 없이는 확인하지 못한다.
+    assert_eq!(check_of(&report, "freshness")["unchecked"], 2);
+
+    // 목록을 함께 주면 레포 밖 원본은 목록으로, 레포 안 원문은 파일로 본다.
+    let (code, report) = check_with_origins(dir.path(), &[THREAD, MEETING]);
+    assert_eq!(code, Some(0));
+    assert_eq!(status_of(&report, "freshness"), "pass");
+    assert!(check_of(&report, "freshness").get("unchecked").is_none());
+}
+
+#[test]
+fn 레포_안_원문이_바뀌거나_없어지면_신선도_실패다() {
+    let dir = clean_repo();
+    attach_board(dir.path());
+    std::fs::write(dir.path().join(BOARD_ORIGIN), "# 화이트보드\n\n고침\n").unwrap();
+    let output = lore_in(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(&output);
+    assert_eq!(status_of(&report, "freshness"), "fail");
+    assert_eq!(codes(&report, "freshness"), ["stale_source"]);
+    let problem = &check_of(&report, "freshness")["problems"][0];
+    assert_eq!(problem["path"], BOARD_NOTE);
+    assert_eq!(problem["field"], "origin_version");
+    assert!(check_of(&report, "freshness")["fix"].is_string());
+
+    std::fs::remove_file(dir.path().join(BOARD_ORIGIN)).unwrap();
+    let report = json(&lore_in(dir.path(), &["check"]));
+    assert_eq!(codes(&report, "freshness"), ["missing_origin"]);
+    assert_eq!(
+        check_of(&report, "freshness")["problems"][0]["field"],
+        "origin"
+    );
+}
+
+#[test]
+fn 원문_폴더가_설정에_없으면_레포_경로인_origin도_목록으로만_본다() {
+    let dir = clean_repo();
+    attach_board(dir.path());
+    let config = dir.path().join("lore.config.yaml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    let (channels, _) = text.split_once("\norigins:").unwrap();
+    std::fs::write(&config, channels.replace("    originals: repo\n", "")).unwrap();
+    std::fs::remove_file(dir.path().join(BOARD_ORIGIN)).unwrap();
+    let report = json(&lore_in(dir.path(), &["check"]));
+    assert_eq!(status_of(&report, "freshness"), "skip");
+}
+
+#[test]
+fn 소스_폴더_밖의_원문_폴더는_매핑_누락에서_뺀다() {
+    let dir = feature_repo();
+    enable_origins(dir.path(), "origins");
+    let write = |path: &str| {
+        let file = dir.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "원문\n").unwrap();
+    };
+    write("origins/SRC-20261110-board.md");
+    write("origins-old/board.md");
+    commit_all(dir.path(), "원문");
+    let (_, report) = check_against_main(dir.path(), None);
+    assert_eq!(
+        findings(&report, "unmapped"),
+        [serde_json::json!({
+            "files": ["origins-old/board.md"],
+            "outcome": "warned",
+        })]
+    );
 }

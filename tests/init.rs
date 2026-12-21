@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{json, lore_in, repo};
+use common::{enable_origins, json, lore_in, repo, stdout};
 
 #[test]
 fn 진행_상태와_스펙에_속한_코드_파일의_비율을_낸다() {
@@ -86,5 +86,39 @@ fn 사람용_출력은_다음_단계와_속하지_않은_파일을_보여_준다
   프로젝트 전체: 코드 파일 8개 중 7개가 스펙에 속함 (87%)
     README.md
 "
+    );
+}
+
+#[test]
+fn 원본을_두는_곳과_원문을_레포에_두는_채널을_보여_준다() {
+    let dir = repo("payment");
+    let before = json(&lore_in(dir.path(), &["init"]));
+    assert!(before.get("origins").is_none());
+    assert!(before["channels"][0].get("originals").is_none());
+
+    enable_origins(dir.path(), "docs/origins");
+    let report = json(&lore_in(dir.path(), &["init"]));
+    assert_eq!(
+        report["origins"],
+        serde_json::json!({
+            "dir": "docs/origins",
+            "fallback": "https://drive.google.com/drive/folders/originals",
+        })
+    );
+    assert_eq!(report["channels"][0]["originals"], "repo");
+    // 민감 등급은 originals: repo를 켜도 레포에 두지 않는다.
+    assert_eq!(report["channels"][1]["id"], "kakaotalk");
+    assert!(report["channels"][1].get("originals").is_none());
+    // 원문 폴더는 소스 폴더 안이라 코드 파일 수는 그대로다.
+    assert_eq!(report["coverage"]["files"], before["coverage"]["files"]);
+
+    let text = stdout(&lore_in(dir.path(), &["init", "--for-human"]));
+    assert!(
+        text.contains("\n  레포 안 원문 폴더: docs/origins"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n  외부 원본 폴더: https://drive.google.com/drive/folders/originals"),
+        "{text}"
     );
 }

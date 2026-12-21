@@ -145,11 +145,16 @@ fn execute(request: Request, cwd: &Path, for_human: bool) -> Outcome {
             init,
         } => install::install(cwd, dry_run, install::Parts { skills, ci, init })
             .map(|report| output::success(&report, for_human, install::render)),
-        Request::AddSource { from, date } => read_input(from.as_deref(), cwd)
-            .and_then(|(name, text)| add_source::parse_input(&name, &text))
+        Request::AddSource { from, attach, date } => read_input(from.as_deref(), cwd)
+            .and_then(|(name, text)| add_source::parse_input(&name, &text, attach.is_some()))
             .and_then(|input| {
-                config::discover(cwd)
-                    .and_then(|config| add_source::add_source(&config, &input, date.as_deref()))
+                let attachment = attach.map(|name| add_source::Attachment {
+                    file: cwd.join(&name),
+                    name,
+                });
+                config::discover(cwd).and_then(|config| {
+                    add_source::add_source(&config, &input, attachment.as_ref(), date.as_deref())
+                })
             })
             .map(|report| output::success(&report, for_human, add_source::render_report)),
         Request::Impact {

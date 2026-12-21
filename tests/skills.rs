@@ -124,8 +124,11 @@ fn 소스_노트_스킬의_입력_예시는_입력_검사를_통과한다() {
         .find(|(name, _)| *name == "lore-source")
         .unwrap();
     let examples = code_blocks(text, "json");
-    assert_eq!(examples.len(), 1);
-    lore::add_source::parse_input("lore-source", &examples[0]).unwrap();
+    assert_eq!(examples.len(), 2);
+    lore::add_source::parse_input("lore-source", &examples[0], false).unwrap();
+    // 둘째는 원문을 레포에 둘 때(--attach)의 입력이다.
+    let attached = lore::add_source::parse_input("lore-source", &examples[1], true).unwrap();
+    assert!(attached.origin_file.is_some() && attached.origin_file_version.is_some());
     // 추출기 예시는 표준 입력으로 넘기는 JSON이다. 추출기가 받는 항목만 쓰고, 기본 설정에 등록된 추출기를 부른다.
     let config = include_str!("../templates/lore.config.yaml");
     let line = code_blocks(text, "sh")
@@ -147,6 +150,7 @@ fn 소스_노트_스킬의_입력_예시는_입력_검사를_통과한다() {
         "{command}는 기본 설정에 없습니다"
     );
     let input: serde_json::Map<String, serde_json::Value> = serde_json::from_str(json).unwrap();
+    // origin은 링크가 있을 때만 넣는 항목이지만, 예시는 원래 파일의 링크를 넘기는 경우를 보여 준다.
     for key in ["file", "channel", "origin"] {
         assert!(
             input.get(key).is_some_and(|value| value.is_string()),

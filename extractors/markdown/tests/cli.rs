@@ -79,7 +79,7 @@ fn 날짜가_없으면_입력으로_받는다() {
 
 #[test]
 fn 입력과_파일의_오류를_코드로_낸다() {
-    let (ok, json) = run(&serde_json::json!({"file": fixture("memo.txt"), "channel": "memo"}));
+    let (ok, json) = run(&serde_json::json!({"file": fixture("memo.txt"), "origin": "x"}));
     assert!(!ok);
     assert_eq!(json["error"]["code"], "invalid_input");
 
@@ -92,4 +92,15 @@ fn 입력과_파일의_오류를_코드로_낸다() {
         "file": fixture("none.md"), "channel": "memo", "origin": "x",
     }));
     assert_eq!(json["error"]["code"], "io");
+}
+
+#[test]
+fn 원본_링크가_없어도_읽고_후보에_origin을_넣지_않는다() {
+    let (ok, json) = run(&serde_json::json!({
+        "file": fixture("memo.txt"), "channel": "memo", "occurred_at": "2026-11-04",
+    }));
+    assert!(ok, "{json}");
+    let candidate = &json["candidates"][0];
+    assert!(candidate.get("origin").is_none(), "{candidate}");
+    assert_eq!(candidate["origin_version"].as_str().unwrap().len(), 64);
 }

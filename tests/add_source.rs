@@ -6,7 +6,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{json, lore_in, lore_with_input, repo, stdout};
+use common::{enable_origins, json, lore_in, lore_with_input, repo, stdout};
 use serde_json::{Value, json};
 
 fn input(channel: &str, origin_version: &str) -> String {
@@ -157,4 +157,234 @@ fn 잘못된_입력은_항목마다_문제를_낸다() {
     assert_eq!(report["error"]["code"], "invalid_input");
     assert_eq!(report["error"]["problems"][0]["path"], "-");
     assert_eq!(report["error"]["problems"].as_array().unwrap().len(), 6);
+}
+
+const BOARD: &str = "# 화이트보드\n\n- 재시도 3회 → 5회\n";
+const ORIGIN: &str = "docs/origins/SRC-20261110-retry-count.md";
+
+fn attach_input(channel: &str) -> Value {
+    json!({
+        "title": "재시도 횟수 상향 요청",
+        "slug": "retry-count",
+        "kind": "discussion",
+        "channel": channel,
+        "origin_file": "https://drive.google.com/file/d/board",
+        "origin_file_version": "0f3a",
+        "occurred_at": "2026-11-10",
+        "body": "- 5회까지 늘려 달라고 요청\n"
+    })
+}
+
+/// 원문 파일을 쓰고 `lore add source --attach`를 실행한다.
+fn attach(dir: &Path, input: &Value, file: &str, text: &[u8]) -> std::process::Output {
+    std::fs::write(dir.join(file), text).unwrap();
+    lore_with_input(
+        dir,
+        &["add", "source", "--attach", file, "--date", "2026-11-11"],
+        &input.to_string(),
+    )
+}
+
+fn problem_code(output: &std::process::Output) -> Value {
+    assert_eq!(output.status.code(), Some(1));
+    let report = json(output);
+    assert_eq!(report["error"]["code"], "invalid_input", "{report}");
+    report["error"]["problems"][0]["code"].clone()
+}
+
+#[test]
+fn 원문을_붙이면_레포_안_원문_폴더에_두고_origin이_그_파일을_가리킨다() {
+    let dir = repo("payment");
+    enable_origins(dir.path(), "docs/origins");
+    let output = attach(
+        dir.path(),
+        &attach_input("github"),
+        "board.md",
+        BOARD.as_bytes(),
+    );
+    let hash = lore::source::sha256_hex(BOARD.as_bytes());
+    assert_eq!(
+        json(&output),
+        json!({
+            "ok": true, "id": "SRC-20261110-retry-count", "path": PATH,
+            "sensitivity": "normal", "change": "created", "attached": ORIGIN
+        })
+    );
+    assert_eq!(read(dir.path(), ORIGIN), BOARD);
+    assert_eq!(
+        read(dir.path(), PATH),
+        format!(
+            "---
+id: SRC-20261110-retry-count
+title: 재시도 횟수 상향 요청
+kind: discussion # discussion | client-doc | evidence | reference
+origin: {ORIGIN}
+origin_version: {hash}
+origin_file: https://drive.google.com/file/d/board
+origin_file_version: 0f3a
+extracted_at: 2026-11-11
+sensitivity: normal # normal | sensitive
+---
+
+- 5회까지 늘려 달라고 요청
+"
+        )
+    );
+    assert!(lore_in(dir.path(), &["build"]).status.success());
+}
+
+#[test]
+fn 같은_원문을_다시_붙이면_그대로_두고_원문이_바뀌면_둘_다_갱신한다() {
+    let dir = repo("payment");
+    enable_origins(dir.path(), "origins");
+    let input = attach_input("github");
+    let first = json(&attach(dir.path(), &input, "board.txt", BOARD.as_bytes()));
+    let origin = "origins/SRC-20261110-retry-count.txt";
+    assert_eq!(first["attached"], origin);
+
+    let same = json(&attach(dir.path(), &input, "board.txt", BOARD.as_bytes()));
+    assert_eq!(same["change"], "unchanged");
+
+    // 레포의 원문이 지워졌으면 노트가 같아도 다시 둔다.
+    std::fs::remove_file(dir.path().join(origin)).unwrap();
+    let restored = json(&attach(dir.path(), &input, "board.txt", BOARD.as_bytes()));
+    assert_eq!(restored["change"], "updated");
+    assert_eq!(read(dir.path(), origin), BOARD);
+
+    // 레포에 둔 원문을 고쳐 그 파일을 그대로 다시 넘겨도 된다.
+    let edited = format!("{BOARD}- 간격은 그대로\n");
+    let updated = json(&attach(dir.path(), &input, origin, edited.as_bytes()));
+    assert_eq!(updated["change"], "updated");
+    assert_eq!(updated["id"], "SRC-20261110-retry-count");
+    assert_eq!(read(dir.path(), origin), edited);
+    let hash = lore::source::sha256_hex(edited.as_bytes());
+    assert!(read(dir.path(), PATH).contains(&format!("origin_version: {hash}\n")));
+
+    // 원래 파일의 링크만 바뀌어도 노트를 갱신한다.
+    let mut moved = input.clone();
+    moved["origin_file"] = json!("https://drive.google.com/file/d/board-2");
+    let relinked = json(&attach(dir.path(), &moved, origin, edited.as_bytes()));
+    assert_eq!(relinked["change"], "updated");
+    assert!(
+        read(dir.path(), PATH).contains("origin_file: https://drive.google.com/file/d/board-2\n")
+    );
+}
+
+#[test]
+fn 원래_파일이_따로_없으면_origin_file_없이_원문만_둔다() {
+    let dir = repo("payment");
+    enable_origins(dir.path(), "docs/origins");
+    let mut input = attach_input("github");
+    let map = input.as_object_mut().unwrap();
+    map.remove("origin_file");
+    map.remove("origin_file_version");
+    let report = json(&attach(dir.path(), &input, "memo.MD", BOARD.as_bytes()));
+    assert_eq!(report["attached"], ORIGIN);
+    assert!(!read(dir.path(), PATH).contains("origin_file"));
+}
+
+#[test]
+fn 일반_등급이면서_originals_repo를_켠_채널만_원문을_받는다() {
+    // kakaotalk은 민감 등급에 originals: repo를 켰고, slack은 설정에 없다.
+    for channel in ["kakaotalk", "slack"] {
+        let dir = repo("payment");
+        enable_origins(dir.path(), "docs/origins");
+        let output = attach(
+            dir.path(),
+            &attach_input(channel),
+            "board.md",
+            BOARD.as_bytes(),
+        );
+        assert_eq!(problem_code(&output), "attach_not_allowed", "{channel}");
+        assert!(!dir.path().join(PATH).exists());
+        assert!(!dir.path().join("docs/origins").exists());
+    }
+
+    let dir = repo("payment");
+    enable_origins(dir.path(), "docs/origins");
+    let output = attach(
+        dir.path(),
+        &attach_input("hr"),
+        "board.md",
+        BOARD.as_bytes(),
+    );
+    assert_eq!(json(&output)["error"]["code"], "excluded_channel");
+    assert!(!dir.path().join("docs/origins").exists());
+
+    // 일반 등급이어도 originals: repo가 없으면 받지 않는다.
+    let dir = repo("payment");
+    enable_origins(dir.path(), "docs/origins");
+    let config = dir.path().join("lore.config.yaml");
+    let text = read(dir.path(), "lore.config.yaml");
+    std::fs::write(&config, text.replacen("    originals: repo\n", "", 1)).unwrap();
+    let output = attach(
+        dir.path(),
+        &attach_input("github"),
+        "board.md",
+        BOARD.as_bytes(),
+    );
+    assert_eq!(problem_code(&output), "attach_not_allowed");
+}
+
+#[test]
+fn 원문_폴더가_설정에_없으면_원문을_받지_않고_지금처럼_동작한다() {
+    let dir = repo("payment");
+    let output = attach(
+        dir.path(),
+        &attach_input("github"),
+        "board.md",
+        BOARD.as_bytes(),
+    );
+    assert_eq!(problem_code(&output), "origins_dir_missing");
+    assert!(!dir.path().join(PATH).exists());
+    // --attach 없이는 원본 링크를 origin으로 받는다.
+    let report = add(dir.path(), &input("github", "v1"), "2026-11-11");
+    assert_eq!(report["change"], "created");
+    assert!(report.get("attached").is_none());
+}
+
+#[test]
+fn 텍스트가_아니거나_상한을_넘는_원문은_거부한다() {
+    let dir = repo("payment");
+    enable_origins(dir.path(), "docs/origins");
+    let input = attach_input("github");
+    for (file, text, code) in [
+        ("board.png", BOARD.as_bytes(), "attach_unsupported"),
+        ("board.pdf", BOARD.as_bytes(), "attach_unsupported"),
+        ("board", BOARD.as_bytes(), "attach_unsupported"),
+        ("board.md", &[0xff, 0xfe, 0x00][..], "attach_not_text"),
+        ("big.txt", "가".repeat(67).as_bytes(), "attach_too_large"),
+    ] {
+        let output = attach(dir.path(), &input, file, text);
+        assert_eq!(problem_code(&output), code, "{file}");
+        assert_eq!(json(&output)["error"]["problems"][0]["path"], file);
+    }
+    assert!(!dir.path().join(PATH).exists());
+    assert!(!dir.path().join("docs/origins").exists());
+    // 상한(200바이트)과 같은 크기는 받는다.
+    let output = attach(dir.path(), &input, "edge.txt", "a".repeat(200).as_bytes());
+    assert_eq!(json(&output)["change"], "created");
+
+    let output = lore_with_input(
+        dir.path(),
+        &["add", "source", "--attach", "none.md"],
+        &input.to_string(),
+    );
+    assert_eq!(json(&output)["error"]["code"], "io");
+}
+
+#[test]
+fn 원문을_붙일_때_origin을_넘기거나_붙이지_않고_origin_file을_넘기면_거부한다() {
+    let dir = repo("payment");
+    enable_origins(dir.path(), "docs/origins");
+    let mut with_origin = attach_input("github");
+    with_origin["origin"] = json!("https://example.com/threads/retry-count");
+    let output = attach(dir.path(), &with_origin, "board.md", BOARD.as_bytes());
+    assert_eq!(problem_code(&output), "unexpected_field");
+
+    let mut without_attach: Value = serde_json::from_str(&input("github", "v1")).unwrap();
+    without_attach["origin_file"] = json!("https://drive.google.com/file/d/board");
+    let output = lore_with_input(dir.path(), &["add", "source"], &without_attach.to_string());
+    assert_eq!(problem_code(&output), "unexpected_field");
+    assert!(!dir.path().join(PATH).exists());
 }
