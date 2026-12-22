@@ -7,7 +7,8 @@
 - [`docs/plan/plan.md`](docs/plan/plan.md): 기획서. 무엇을 왜 만드는지와 확정한 결정 서른일곱 가지가 있습니다. 설계에 관한 질문은 여기서 먼저 찾습니다.
 - [`docs/plan/stage-4.md`](docs/plan/stage-4.md): 지금 하고 있는 4단계의 작업 순서와 완료 기준입니다. 끝난 단계는 [`stage-2.md`](docs/plan/stage-2.md), [`stage-3.md`](docs/plan/stage-3.md)에 있습니다. 그 뒤 단계는 [`stage-5.md`](docs/plan/stage-5.md)(구현을 마치고 업무 프로젝트 적용을 기다림), [`stage-6.md`](docs/plan/stage-6.md)(구현을 마치고 업무 프로젝트 확인을 기다림), [`stage-7.md`](docs/plan/stage-7.md)(구현을 마치고 업무 프로젝트 확인을 기다림)이며, 앞 단계가 끝나기 전에 미리 썼습니다.
 - [`docs/plan/visualize.md`](docs/plan/visualize.md): `lore why`와 `lore impact`의 `--html` 시각화 작업 지시서입니다. 구현, `v0.6.0` 릴리스, 블로그 재설치를 마쳤습니다.
-- [`docs/plan/update.md`](docs/plan/update.md): 로컬 실행 파일과 프로젝트를 릴리스 버전에 맞추는 `lore update` 작업 지시서입니다. 구현과 `v0.7.0` 릴리스를 마쳤고, `v0.7.1`에서 Mac의 실행 파일과 블로그를 `lore update`로 맞추는 확인까지 마쳤습니다. `v0.8.0`, `v0.9.0`의 릴리스와 확인 기록도 여기에 있습니다.
+- [`docs/plan/update.md`](docs/plan/update.md): 로컬 실행 파일과 프로젝트를 릴리스 버전에 맞추는 `lore update` 작업 지시서입니다. 구현과 `v0.7.0` 릴리스를 마쳤고, `v0.7.1`에서 Mac의 실행 파일과 블로그를 `lore update`로 맞추는 확인까지 마쳤습니다. `v0.9.0`까지의 릴리스와 확인 기록도 여기에 있고, 그 뒤 버전은 `CHANGELOG.md`에 적습니다.
+- [`CHANGELOG.md`](CHANGELOG.md): `v0.10.0`부터 버전마다 바뀐 점과 올릴 때 주의할 점입니다. 버전을 올리는 PR에서 함께 쓰고, 그 항목이 릴리스 노트가 됩니다.
 
 기획서와 다르게 만들어야 할 이유가 생기면 코드만 바꾸지 말고, 사람에게 묻고 기획서 9장의 결정 기록을 같은 PR에서 고칩니다.
 
@@ -60,6 +61,7 @@
 | `extractors/xlsx/`   | `lore-extractor-xlsx`: 엑셀과 ods의 보이는 시트를 마크다운 표로 |
 | `templates/`         | 바이너리에 넣는 템플릿, 안내문, 기본 설정, 스킬(`lore init` 스킬 포함), 워크플로 |
 | `.github/workflows/` | 이 레포의 CI(`ci.yaml`)와 태그를 올리면 바이너리를 올리는 릴리스(`release.yaml`) |
+| `.github/scripts/changelog-entry.sh` | `CHANGELOG.md`에서 한 버전의 항목을 뽑음. `release.yaml`이 릴리스 노트로 씀 |
 | `tests/cli.rs`       | 바이너리를 실행해 출력 계약을 확인하는 테스트        |
 | `tests/sources.rs`   | 고정 예제로 소스 읽기를 확인하는 테스트              |
 | `tests/build.rs`     | 고정 예제로 `lore build`를 확인하는 테스트           |
@@ -88,4 +90,4 @@
 - 바꾸기 전후로 `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`를 돌립니다. 레포는 코어와 커넥터의 Cargo 워크스페이스라 `--workspace`가 없으면 코어만 검사합니다. CI가 같은 세 가지를 검사합니다.
 - 출력 형식을 바꾸면 `tests/cli.rs`의 기대값도 같은 PR에서 바꿉니다.
 - 테스트 이름은 무엇을 보장하는지 한국어 문장으로 씁니다.
-- 릴리스는 `Cargo.toml`의 버전을 올린 PR을 병합한 뒤 `v<버전>` 태그를 올려 만듭니다. `lore install`이 설치한 워크플로는 자기 버전의 릴리스 바이너리를 받으므로, 릴리스가 없는 버전으로 설치한 워크플로는 실패합니다. 릴리스 뒤 `templates/`를 바꿨으면 다음 릴리스에서 버전을 올립니다. 같은 버전에 다른 안내문이 실리면, 설치한 레포에서 CI의 릴리스 바이너리가 안내문 일치를 실패시킵니다. 다른 레포에 설치할 때는 릴리스한 바이너리를 씁니다.
+- 릴리스는 `Cargo.toml`의 버전을 올린 PR을 병합한 뒤 `v<버전>` 태그를 올려 만듭니다. 그 버전 PR에서 `CHANGELOG.md`에 `## <버전>` 항목을 함께 씁니다. 바뀐 점과 올릴 때 주의할 점을 적고, 릴리스 뒤에 별도 PR로 기록하지 않습니다. 릴리스 워크플로가 이 항목을 릴리스 노트로 쓰고, 항목이 없거나 비어 있으면 릴리스를 만들지 않고 실패합니다. 태그를 올리기 전에 `.github/scripts/changelog-entry.sh <버전>`으로 노트를 미리 볼 수 있습니다. `lore install`이 설치한 워크플로는 자기 버전의 릴리스 바이너리를 받으므로, 릴리스가 없는 버전으로 설치한 워크플로는 실패합니다. 릴리스 뒤 `templates/`를 바꿨으면 다음 릴리스에서 버전을 올립니다. 같은 버전에 다른 안내문이 실리면, 설치한 레포에서 CI의 릴리스 바이너리가 안내문 일치를 실패시킵니다. 다른 레포에 설치할 때는 릴리스한 바이너리를 씁니다.

@@ -26,13 +26,17 @@ jobs:
             exit 1
           fi
 
+      # 항목이 없거나 비어 있으면 릴리스를 만들기 전에 여기서 실패합니다.
+      - name: "CHANGELOG.md에서 릴리스 노트 뽑기"
+        run: .github/scripts/changelog-entry.sh "${GITHUB_REF_NAME#v}" > "${RUNNER_TEMP}/release-notes.md"
+
       - name: "릴리스 만들기"
         env:
           GH_TOKEN: ${{ github.token }}
         # 바이너리를 모두 올린 뒤 게시하도록 초안으로 만듭니다. 다시 돌릴 때는 있는 릴리스를 씁니다.
         run: |
           if ! gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
-            gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "${GITHUB_REF_NAME}" --generate-notes
+            gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/release-notes.md"
           fi
 
   build:
